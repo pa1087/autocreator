@@ -25,7 +25,6 @@ with st.sidebar:
     model = st.selectbox("Speech recognition model", ["tiny", "base", "small", "medium", "large-v3"], index=1)
     clip_count = st.slider("Maximum selected clips", min_value=1, max_value=8, value=3)
     target_duration = st.slider("Target Reel duration (seconds)", min_value=15, max_value=180, value=90, step=5)
-    burn_captions = st.checkbox("Generate and burn subtitles", value=True)
     use_visual = st.checkbox("Add local scene descriptions (slower)", value=False)
     use_actions = st.checkbox("Add local action estimates (slower)", value=False)
 
@@ -81,10 +80,11 @@ if uploaded is not None:
                 st.stop()
 
             st.success("Your first-pass Reel is ready.")
-            st.video(str(video_path))
+            video_bytes = video_path.read_bytes()
+            st.video(video_bytes)
             st.download_button(
                 "Download final Reel",
-                data=video_path.read_bytes(),
+                data=video_bytes,
                 file_name="autocreator-reel.mp4",
                 mime="video/mp4",
                 use_container_width=True,
