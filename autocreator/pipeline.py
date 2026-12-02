@@ -44,6 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Caption one representative frame per scene with a local BLIP model",
     )
     parser.add_argument(
+        "--visual-samples-per-scene",
+        type=int,
+        default=3,
+        help="Number of frames to caption per scene (default: 3)",
+    )
+    parser.add_argument(
         "--find-moments",
         action="store_true",
         help="Transcribe and detect shots, then rank 15-60 second clip candidates",
@@ -82,7 +88,10 @@ def main() -> int:
 
     visual_path = None
     if args.describe_scenes:
-        visual_path = describe_scenes(args.source, scenes_path, output_dir)
+        visual_path = describe_scenes(
+            args.source, scenes_path, output_dir,
+            samples_per_scene=args.visual_samples_per_scene,
+        )
         print(f"Visual descriptions: {visual_path}")
 
     moments_path = None
@@ -117,6 +126,7 @@ def main() -> int:
             "visual_signals_in_moment_ranking": bool(args.find_moments and args.describe_scenes),
             "semantic_scene_understanding": False,
             "visual_scene_descriptions": bool(args.describe_scenes),
+            "multi_frame_visual_timeline": bool(args.describe_scenes),
             "local_image_captioning": bool(args.describe_scenes),
             "ai_hook_generation": False,
             "local_hook_suggestions": bool(args.find_moments),
