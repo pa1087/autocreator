@@ -88,7 +88,8 @@ def main() -> int:
     moments_path = None
     if args.find_moments:
         moments_path = find_moments(
-            scenes_path, output_dir / "transcript.json", output_dir
+            scenes_path, output_dir / "transcript.json", output_dir,
+            visual_path=output_dir / "visual-descriptions.json" if visual_path else None,
         )
         print(f"Ranked moments: {moments_path}")
         hooks_path = write_hook_suggestions(moments_path, output_dir)
@@ -113,6 +114,7 @@ def main() -> int:
             "automatic_transcription": bool(run_transcription),
             "visual_scene_detection": bool(run_scene_detection),
             "best_moment_ranking": bool(args.find_moments),
+            "visual_signals_in_moment_ranking": bool(args.find_moments and args.describe_scenes),
             "semantic_scene_understanding": False,
             "visual_scene_descriptions": bool(args.describe_scenes),
             "local_image_captioning": bool(args.describe_scenes),
