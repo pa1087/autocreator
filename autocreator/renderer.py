@@ -131,7 +131,7 @@ def _render_with_overlays(
         if title:
             title_path = temp_path / "title.png"
             _write_caption_image(title, title_path)
-            overlays.append((title_path, 0.0, 3.0, "title"))
+            overlays.append((title_path, 0.0, 5.0, "title"))
         for index, caption in enumerate(captions):
             image_path = temp_path / f"caption-{index:04d}.png"
             _write_caption_image(str(caption["text"]), image_path)
@@ -140,11 +140,11 @@ def _render_with_overlays(
         for image_path, _start, _end, _kind in overlays:
             command.extend(["-loop", "1", "-framerate", "1", "-i", str(image_path)])
 
-        filters = ["[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[base]"]
+        filters = ["[0:v]split=2[bgsrc][fgsrc];[bgsrc]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:12,eq=brightness=-0.18:saturation=0.82[bg];[fgsrc]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base]"]
         previous = "base"
         for index, (_image_path, start, end, _kind) in enumerate(overlays, start=1):
             output_label = f"v{index}"
-            y_position = "1450" if _kind == "caption" else "280"
+            y_position = "1580" if _kind == "caption" else "260"
             filters.append(
                 f"[{index}:v]format=rgba[ov{index}];"
                 f"[{previous}][ov{index}]overlay=(W-w)/2:{y_position}:"
