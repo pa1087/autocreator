@@ -38,6 +38,15 @@ def rank_moments(
         for index, item in enumerate(visual_scenes or [])
     }
     candidates: list[dict[str, object]] = []
+    # Short source videos still need a usable candidate. Relax the minimum only
+    # when the complete detected timeline itself is shorter than the default.
+    effective_min_seconds = min_seconds
+    if ordered:
+        timeline_duration = max(float(item["end_seconds"]) for item in ordered) - min(
+            float(item["start_seconds"]) for item in ordered
+        )
+        if 0 < timeline_duration < min_seconds:
+            effective_min_seconds = timeline_duration
     seen: set[tuple[float, float]] = set()
     for first in range(len(ordered)):
         start = float(ordered[first]["start_seconds"])
@@ -46,7 +55,7 @@ def rank_moments(
             duration = end - start
             if duration > max_seconds:
                 break
-            if duration < min_seconds:
+            if duration < effective_min_seconds:
                 continue
             key = (round(start, 3), round(end, 3))
             if key in seen:
