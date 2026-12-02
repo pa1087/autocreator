@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .probe import probe_video
 from .renderer import render_vertical
+from .scenes import detect_scenes
 from .transcribe import transcribe_video
 
 
@@ -29,6 +30,17 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["tiny", "base", "small", "medium", "large-v3"],
         help="Whisper model size (default: base; larger models need more memory)",
     )
+    parser.add_argument(
+        "--detect-scenes",
+        action="store_true",
+        help="Detect visual shot boundaries and write scenes.json (requires the vision extra)",
+    )
+    parser.add_argument(
+        "--scene-threshold",
+        type=float,
+        default=27.0,
+        help="Shot-change sensitivity; lower values detect more cuts (default: 27)",
+    )
     return parser
 
 
@@ -46,6 +58,13 @@ def main() -> int:
         print(f"Transcript: {transcript_path}")
         print(f"Subtitles: {generated_srt}")
 
+    scenes_path = None
+    if args.detect_scenes:
+        scenes_path = detect_scenes(
+            args.source, output_dir, threshold=args.scene_threshold
+        )
+        print(f"Scene boundaries: {scenes_path}")
+
     subtitles = args.subtitles or generated_srt
     video_path = render_vertical(
         args.source,
@@ -57,12 +76,14 @@ def main() -> int:
     plan = {
         "source": metadata,
         "output": str(video_path),
+        "scenes_manifest": str(scenes_path) if scenes_path else None,
         "format": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
         "features": {
             "subtitles_burned_in": bool(subtitles),
             "background_music_added": bool(args.music),
             "automatic_transcription": bool(args.transcribe),
-            "automatic_scene_selection": False,
+            "visual_scene_detection": bool(args.detect_scenes),
+            "semantic_scene_understanding": False,
             "ai_hook_generation": False,
         },
     }
