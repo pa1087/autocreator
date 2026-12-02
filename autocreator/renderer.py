@@ -160,7 +160,7 @@ def _render_with_overlays(
             command.extend(["-map", "0:a?", "-c:a", "aac"])
         command.extend([
             "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output_path),
+            "-pix_fmt", "yuv420p", "-shortest", "-movflags", "+faststart", str(output_path),
         ])
         _run(command)
     return output_path
