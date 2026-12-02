@@ -102,8 +102,8 @@ def render_edit_decision_list(
         for index, (start, end) in enumerate(ranges, start=1):
             segment_path = temp_path / f"segment-{index:03d}.mp4"
             _run([
-                ffmpeg, "-y", "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
-                "-i", str(source_path),
+                ffmpeg, "-y", "-ss", f"{start:.3f}", "-i", str(source_path),
+                "-t", f"{end - start:.3f}",
                 "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
                 "-c:v", "libx264", "-preset", "medium", "-crf", "20",
                 "-pix_fmt", "yuv420p", "-map", "0:v:0", "-map", "0:a?",
