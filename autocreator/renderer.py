@@ -1,14 +1,25 @@
-"""FFmpeg-based vertical video renderer."""
+"""FFmpeg-based vertical video renderer, including EDL-driven clip assembly."""
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+from typing import Mapping
 
 
 class RenderError(RuntimeError):
     """Raised when FFmpeg rendering fails."""
+
+
+def _run(command: list[str]) -> None:
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or "")[-3000:]
+        raise RenderError(f"FFmpeg failed: {detail}") from exc
 
 
 def render_vertical(
@@ -32,7 +43,7 @@ def render_vertical(
         if not subtitle_path.is_file():
             raise FileNotFoundError(f"Subtitle file not found: {subtitle_path}")
         escaped = str(subtitle_path.resolve()).replace("\\", "/").replace(":", "\\:")
-        filters.append(f" subtitles='{escaped}'".strip())
+        filters.append(f"subtitles='{escaped}'")
 
     command = [ffmpeg, "-y", "-i", str(source_path)]
     if music:
@@ -44,16 +55,71 @@ def render_vertical(
     command.extend(["-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium",
                     "-crf", "20", "-pix_fmt", "yuv420p"])
     if music:
-        # Simple first-pass bed: replace source audio with the provided music track.
         command.extend(["-map", "0:v:0", "-map", "1:a:0", "-shortest",
                         "-c:a", "aac", "-b:a", "192k"])
     else:
         command.extend(["-map", "0:v:0", "-map", "0:a?", "-c:a", "aac"])
     command.extend(["-movflags", "+faststart", str(output_path)])
-
-    try:
-        subprocess.run(command, check=True, capture_output=True, text=True)
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or "")[-3000:]
-        raise RenderError(f"FFmpeg failed: {detail}") from exc
+    _run(command)
     return output_path
+
+
+def render_edit_decision_list(
+    source: str | Path,
+    decision_list: str | Path | Mapping[str, object],
+    destination: str | Path,
+    subtitles: str | Path | None = None,
+    music: str | Path | None = None,
+) -> Path:
+    """Cut selected source ranges, concatenate them in EDL order, and render 9:16."""
+    source_path = Path(source)
+    output_path = Path(destination)
+    if not source_path.is_file():
+        raise FileNotFoundError(f"Source video not found: {source_path}")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RenderError("ffmpeg was not found. Install FFmpeg and add it to PATH.")
+
+    payload = decision_list if isinstance(decision_list, Mapping) else json.loads(
+        Path(decision_list).read_text(encoding="utf-8")
+    )
+    clips = payload.get("clips", [])
+    if not clips:
+        raise RenderError("The edit decision list contains no clips to render.")
+
+    ranges: list[tuple[float, float]] = []
+    for clip in clips:
+        start = float(clip["source_start_seconds"])
+        end = float(clip["source_end_seconds"])
+        if start < 0 or end <= start:
+            raise RenderError(f"Invalid source range: {start}–{end}")
+        ranges.append((start, end))
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="autocreator-edit-") as temp_dir:
+        temp_path = Path(temp_dir)
+        segment_paths = []
+        for index, (start, end) in enumerate(ranges, start=1):
+            segment_path = temp_path / f"segment-{index:03d}.mp4"
+            _run([
+                ffmpeg, "-y", "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
+                "-i", str(source_path),
+                "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                "-pix_fmt", "yuv420p", "-map", "0:v:0", "-map", "0:a?",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-avoid_negative_ts", "make_zero", str(segment_path),
+            ])
+            segment_paths.append(segment_path)
+
+        concat_file = temp_path / "concat.txt"
+        concat_file.write_text(
+            "".join(f"file '{path.as_posix()}'\\n" for path in segment_paths),
+            encoding="utf-8",
+        )
+        joined_path = temp_path / "joined.mp4"
+        _run([
+            ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+            "-c", "copy", str(joined_path),
+        ])
+        return render_vertical(joined_path, output_path, subtitles=subtitles, music=music)
