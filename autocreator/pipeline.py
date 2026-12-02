@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .hooks import write_hook_suggestions
 from .moments import find_moments
 from .probe import probe_video
 from .renderer import render_vertical
@@ -79,6 +80,8 @@ def main() -> int:
             scenes_path, output_dir / "transcript.json", output_dir
         )
         print(f"Ranked moments: {moments_path}")
+        hooks_path = write_hook_suggestions(moments_path, output_dir)
+        print(f"Hook suggestions: {hooks_path}")
 
     subtitles = args.subtitles or generated_srt
     video_path = render_vertical(
@@ -101,6 +104,7 @@ def main() -> int:
             "best_moment_ranking": bool(args.find_moments),
             "semantic_scene_understanding": False,
             "ai_hook_generation": False,
+            "local_hook_suggestions": bool(args.find_moments),
         },
     }
     (output_dir / "edit-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
