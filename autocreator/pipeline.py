@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from .activity import detect_visual_activity
+from .event_recognition import DEFAULT_EVENT_LABELS, recognize_scene_events
 from .hooks import write_hook_suggestions
 from .moments import find_moments
 from .probe import probe_video
@@ -57,6 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Threshold for flagging large sampled-frame changes (0-1; default: 0.08)",
     )
     parser.add_argument(
+        "--recognize-events", action="store_true",
+        help="Tag sampled frames with local CLIP semantic labels (requires vision and captioning extras)",
+    )
+    parser.add_argument("--event-model", default="openai/clip-vit-base-patch32", help="Local zero-shot image classification model ID")
+    parser.add_argument("--event-labels", nargs="+", default=None, help="Optional candidate event labels; provide at least two")
+    parser.add_argument(
         "--find-moments",
         action="store_true",
         help="Transcribe and detect shots, then rank 15-60 second clip candidates",
@@ -78,7 +85,7 @@ def main() -> int:
 
     generated_srt = None
     run_transcription = args.transcribe or args.find_moments
-    run_scene_detection = args.detect_scenes or args.find_moments or args.describe_scenes
+    run_scene_detection = args.detect_scenes or args.find_moments or args.describe_scenes or args.recognize_events
     if run_transcription:
         transcript_path, generated_srt = transcribe_video(
             args.source, output_dir, model_size=args.whisper_model
@@ -116,6 +123,16 @@ def main() -> int:
         }, indent=2) + "\\n", encoding="utf-8")
         print(f"Visual activity intervals: {activity_path}")
 
+    semantic_events_path = None
+    if args.recognize_events:
+        semantic_events_path = recognize_scene_events(
+            args.source, scenes_path, output_dir,
+            model_id=args.event_model,
+            samples_per_scene=args.visual_samples_per_scene,
+            candidate_labels=args.event_labels or DEFAULT_EVENT_LABELS,
+        )
+        print(f"Semantic frame events: {semantic_events_path}")
+
     moments_path = None
     if args.find_moments:
         moments_path = find_moments(
@@ -147,6 +164,8 @@ def main() -> int:
             "best_moment_ranking": bool(args.find_moments),
             "visual_signals_in_moment_ranking": bool(args.find_moments and args.describe_scenes),
             "semantic_scene_understanding": False,
+            "semantic_frame_event_tagging": bool(args.recognize_events),
+            "temporal_action_recognition": False,
             "visual_scene_descriptions": bool(args.describe_scenes),
             "multi_frame_visual_timeline": bool(args.describe_scenes),
             "heuristic_visual_activity_detection": bool(args.describe_scenes),
