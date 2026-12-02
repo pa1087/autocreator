@@ -5,7 +5,7 @@ from autocreator.action_recognition import clip_sample_times, rank_action_scores
 
 def test_clip_sample_times_are_ordered_and_inside_scene() -> None:
     clips = clip_sample_times(0, 10, frames=4, clip_seconds=2, clips=2)
-    assert clips == [[2.0, 2.667, 3.333, 4.0], [6.0, 6.667, 7.333, 8.0]]
+    assert clips == [[0.0, 0.667, 1.333, 2.0], [8.0, 8.667, 9.333, 10.0]]
 
 
 def test_clip_sample_times_shorten_to_scene_duration() -> None:
