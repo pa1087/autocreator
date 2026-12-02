@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--music", type=Path, help="Optional owned/licensed background music")
     parser.add_argument("--output-dir", type=Path, default=Path("output"))
     parser.add_argument("--caption", default="Your caption will be generated here in a future release.")
+    parser.add_argument("--title", help="Optional opening title displayed for the first 3 seconds")
     parser.add_argument(
         "--transcribe",
         action="store_true",
@@ -192,7 +193,7 @@ def main() -> int:
     if args.auto_edit:
         video_path = render_edit_decision_list(
             args.source, edit_decision_path, output_dir / "final-video.mp4",
-            subtitles=subtitles, music=args.music,
+            subtitles=subtitles, music=args.music, title=args.title,
         )
     else:
         video_path = render_vertical(
