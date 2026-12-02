@@ -50,3 +50,53 @@ def test_find_moments_writes_json(tmp_path) -> None:
     assert result.name == "best-moments.json"
     assert payload["semantic_ai_understanding"] is False
     assert payload["candidate_count"] >= 1
+
+
+
+def test_visual_captions_contribute_to_moment_score() -> None:
+    scenes = [
+        {"scene": 1, "start_seconds": 0.0, "end_seconds": 15.0},
+        {"scene": 2, "start_seconds": 15.0, "end_seconds": 30.0},
+    ]
+    transcript = [
+        {"start": 1.0, "end": 10.0, "text": "A useful opening"},
+        {"start": 16.0, "end": 25.0, "text": "A clear conclusion"},
+    ]
+    visual = [
+        {"scene": 1, "description": "A person speaking to camera"},
+        {"scene": 2, "description": "A city skyline at sunset"},
+    ]
+
+    without_visual = rank_moments(scenes, transcript, min_seconds=30, max_seconds=30)
+    with_visual = rank_moments(
+        scenes, transcript, min_seconds=30, max_seconds=30, visual_scenes=visual
+    )
+
+    assert with_visual[0]["visual_coverage"] == 1.0
+    assert len(with_visual[0]["visual_descriptions"]) == 2
+    assert with_visual[0]["score"] > without_visual[0]["score"]
+    assert "visual_caption_coverage_10%" in with_visual[0]["scoring"]
+
+
+def test_find_moments_can_include_visual_manifest(tmp_path) -> None:
+    scenes_path = tmp_path / "scenes.json"
+    transcript_path = tmp_path / "transcript.json"
+    visual_path = tmp_path / "visual-descriptions.json"
+    scenes_path.write_text(json.dumps({"scenes": [
+        {"scene": 1, "start_seconds": 0, "end_seconds": 15},
+        {"scene": 2, "start_seconds": 15, "end_seconds": 30},
+    ]}), encoding="utf-8")
+    transcript_path.write_text(json.dumps({"segments": [
+        {"start": 1, "end": 10, "text": "A sample transcript"},
+        {"start": 16, "end": 25, "text": "Another useful sentence"},
+    ]}), encoding="utf-8")
+    visual_path.write_text(json.dumps({"scenes": [
+        {"scene": 1, "description": "A person walking"},
+        {"scene": 2, "description": "A mountain landscape"},
+    ]}), encoding="utf-8")
+
+    result = find_moments(scenes_path, transcript_path, tmp_path, visual_path=visual_path)
+    payload = json.loads(result.read_text(encoding="utf-8"))
+
+    assert payload["visual_captions_included"] is True
+    assert payload["moments"][0]["visual_coverage"] == 1.0
