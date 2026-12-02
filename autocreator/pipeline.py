@@ -12,6 +12,7 @@ from .probe import probe_video
 from .renderer import render_vertical
 from .scenes import detect_scenes
 from .transcribe import transcribe_video
+from .visual import describe_scenes
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,6 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Detect visual shot boundaries and write scenes.json (requires the vision extra)",
     )
     parser.add_argument(
+        "--describe-scenes",
+        action="store_true",
+        help="Caption one representative frame per scene with a local BLIP model",
+    )
+    parser.add_argument(
         "--find-moments",
         action="store_true",
         help="Transcribe and detect shots, then rank 15-60 second clip candidates",
@@ -59,7 +65,7 @@ def main() -> int:
 
     generated_srt = None
     run_transcription = args.transcribe or args.find_moments
-    run_scene_detection = args.detect_scenes or args.find_moments
+    run_scene_detection = args.detect_scenes or args.find_moments or args.describe_scenes
     if run_transcription:
         transcript_path, generated_srt = transcribe_video(
             args.source, output_dir, model_size=args.whisper_model
@@ -73,6 +79,11 @@ def main() -> int:
             args.source, output_dir, threshold=args.scene_threshold
         )
         print(f"Scene boundaries: {scenes_path}")
+
+    visual_path = None
+    if args.describe_scenes:
+        visual_path = describe_scenes(args.source, scenes_path, output_dir)
+        print(f"Visual descriptions: {visual_path}")
 
     moments_path = None
     if args.find_moments:
@@ -102,7 +113,8 @@ def main() -> int:
             "automatic_transcription": bool(run_transcription),
             "visual_scene_detection": bool(run_scene_detection),
             "best_moment_ranking": bool(args.find_moments),
-            "semantic_scene_understanding": False,
+            "semantic_scene_understanding": bool(args.describe_scenes),
+            "visual_scene_descriptions": bool(args.describe_scenes),
             "ai_hook_generation": False,
             "local_hook_suggestions": bool(args.find_moments),
         },
