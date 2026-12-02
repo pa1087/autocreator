@@ -12,6 +12,7 @@ Open-source, local-first video editing automation for content creators. The firs
 - **Optional visual shot-boundary detection** with PySceneDetect.
 - **Heuristic best-moment ranking** using scene-aligned 15–60 second windows and timestamped speech coverage.
 - **Local hook and story-structure drafts** generated from the ranked clip transcripts.
+- **Optional local visual scene descriptions** using a BLIP image-captioning model on one representative frame per scene.
 - Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, hook suggestions, caption placeholder, and JSON edit manifest.
 
 Moment ranking uses duration fit, speech coverage, and approximate speech density. Hook drafts use simple transcript templates; they do not use a language model or analyze video meaning. Review and edit suggestions before publishing.
@@ -34,7 +35,8 @@ pip install -e ".[ai,vision,dev]"
 On Windows, activate with `.venv\\Scripts\\activate`.
 
 - `ai` installs faster-whisper. The first transcription run downloads the selected model; model files are cached locally. Transcription runs on CPU with int8 quantization by default. No audio is sent to a hosted transcription API.
-- `vision` installs PySceneDetect and OpenCV for visual shot-boundary detection.
+- `vision` installs PySceneDetect and OpenCV for visual shot-boundary detection and frame sampling.
+- `captioning` installs Transformers, PyTorch, and Pillow for local BLIP image captioning. The model is downloaded and cached on first use; inference runs on CPU by default.
 
 ## Run
 
@@ -60,6 +62,15 @@ Detect visual shot boundaries and save a scene manifest:
 ```bash
 python -m autocreator input/raw/your-video.mp4 --detect-scenes
 ```
+
+Generate local visual descriptions from one midpoint frame per detected scene (install `vision` and `captioning` extras):
+
+```bash
+pip install -e ".[vision,captioning]"
+python -m autocreator input/raw/your-video.mp4 --describe-scenes
+```
+
+This writes `visual-descriptions.json`. Captions describe sampled still frames; they may miss motion, events between frames, and broader story context.
 
 Run transcription and shot detection, then rank short-form clip candidates:
 
@@ -89,6 +100,7 @@ Outputs are written to `output/`:
 - `transcript.txt`, `captions.srt`, and `transcript.json` (when transcription is used)
 - `scenes.json` (when scene detection is used)
 - `best-moments.json` and `hook-suggestions.json` (when `--find-moments` is used)
+- `visual-descriptions.json` (when `--describe-scenes` is used)
 - `caption.txt`
 - `edit-plan.json`
 
@@ -104,9 +116,10 @@ The default image contains FFmpeg and the rendering app. To use transcription or
 2. Speech transcription and timestamped subtitles.
 3. Visual shot-boundary detection.
 4. Heuristic scene-aligned moment ranking.
-5. Semantic scene understanding and hook/story-structure suggestions.
-6. Automatic pacing, cuts, and music ducking.
-7. Creator style profiles and export presets for more platforms.
+5. Local frame captioning and hook/story-structure suggestions.
+6. Richer temporal scene understanding and semantic storytelling.
+7. Automatic pacing, cuts, and music ducking.
+8. Creator style profiles and export presets for more platforms.
 
 Large raw videos should be processed by a local worker or dedicated storage-backed service rather than committed to Git or pushed through GitHub Actions.
 
