@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--music", type=Path, help="Optional owned/licensed background music")
     parser.add_argument("--output-dir", type=Path, default=Path("output"))
     parser.add_argument("--caption", default="Your caption will be generated here in a future release.")
-    parser.add_argument("--title", help="Optional opening title displayed for the first 3 seconds")
+    parser.add_argument("--title", help="Optional opening hook displayed near the top for the first 5 seconds")
     parser.add_argument(
         "--transcribe",
         action="store_true",
