@@ -1,0 +1,119 @@
+"""Heuristic ranking of short-form video moments.
+
+Scores use clip duration and overlap with timestamped speech. They do not
+measure emotion, narrative meaning, or visual quality.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Iterable, Mapping, Sequence
+
+
+def rank_moments(
+    scenes: Sequence[Mapping[str, object]],
+    transcript_segments: Iterable[Mapping[str, object]],
+    min_seconds: float = 15.0,
+    max_seconds: float = 60.0,
+    limit: int = 10,
+) -> list[dict[str, object]]:
+    """Build scene-aligned windows and rank them by duration and speech signals."""
+    if min_seconds <= 0 or max_seconds < min_seconds:
+        raise ValueError("Require 0 < min_seconds <= max_seconds.")
+    if limit < 1:
+        raise ValueError("limit must be at least 1.")
+
+    ordered = sorted(scenes, key=lambda item: float(item["start_seconds"]))
+    speech = []
+    for segment in transcript_segments:
+        start = max(0.0, float(segment.get("start", 0.0)))
+        end = float(segment.get("end", start))
+        text = str(segment.get("text", "")).strip()
+        if end > start and text:
+            speech.append({"start": start, "end": end, "text": text})
+
+    candidates: list[dict[str, object]] = []
+    seen: set[tuple[float, float]] = set()
+    for first in range(len(ordered)):
+        start = float(ordered[first]["start_seconds"])
+        for last in range(first, len(ordered)):
+            end = float(ordered[last]["end_seconds"])
+            duration = end - start
+            if duration > max_seconds:
+                break
+            if duration < min_seconds:
+                continue
+            key = (round(start, 3), round(end, 3))
+            if key in seen:
+                continue
+            seen.add(key)
+
+            overlapping = []
+            spoken_seconds = 0.0
+            word_count = 0
+            for segment in speech:
+                overlap = max(0.0, min(end, segment["end"]) - max(start, segment["start"]))
+                if overlap:
+                    overlapping.append(segment)
+                    spoken_seconds += overlap
+                    word_count += len(segment["text"].split())
+            speech_coverage = min(1.0, spoken_seconds / duration)
+            words_per_minute = word_count / duration * 60.0
+            duration_score = max(0.0, 1.0 - abs(duration - 30.0) / 30.0)
+            density_score = min(1.0, words_per_minute / 150.0)
+            score = round(100.0 * (
+                0.45 * duration_score
+                + 0.40 * speech_coverage
+                + 0.15 * density_score
+            ), 2)
+            candidates.append({
+                "start_seconds": round(start, 3),
+                "end_seconds": round(end, 3),
+                "duration_seconds": round(duration, 3),
+                "score": score,
+                "speech_coverage": round(speech_coverage, 3),
+                "words_per_minute": round(words_per_minute, 1),
+                "transcript": " ".join(item["text"] for item in overlapping),
+                "scene_start": int(ordered[first].get("scene", first + 1)),
+                "scene_end": int(ordered[last].get("scene", last + 1)),
+                "scoring": "duration_fit_45%, speech_coverage_40%, speech_density_15%",
+            })
+
+    return sorted(
+        candidates,
+        key=lambda item: (float(item["score"]), float(item["speech_coverage"])),
+        reverse=True,
+    )[:limit]
+
+
+def find_moments(
+    scenes_path: str | Path,
+    transcript_path: str | Path,
+    output_dir: str | Path,
+    min_seconds: float = 15.0,
+    max_seconds: float = 60.0,
+    limit: int = 10,
+) -> Path:
+    """Read manifests, rank scene-aligned moments, and write best-moments.json."""
+    scenes_payload = json.loads(Path(scenes_path).read_text(encoding="utf-8"))
+    transcript_payload = json.loads(Path(transcript_path).read_text(encoding="utf-8"))
+    ranked = rank_moments(
+        scenes_payload.get("scenes", []),
+        transcript_payload.get("segments", []),
+        min_seconds=min_seconds,
+        max_seconds=max_seconds,
+        limit=limit,
+    )
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    output_path = destination / "best-moments.json"
+    payload = {
+        "method": "scene-aligned heuristic ranking",
+        "semantic_ai_understanding": False,
+        "candidate_count": len(ranked),
+        "min_seconds": min_seconds,
+        "max_seconds": max_seconds,
+        "moments": ranked,
+    }
+    output_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return output_path
