@@ -9,6 +9,7 @@ from pathlib import Path
 from .activity import detect_visual_activity
 from .action_recognition import recognize_video_actions
 from .event_recognition import DEFAULT_EVENT_LABELS, recognize_scene_events
+from .edit_plan import create_edit_decision_list
 from .hooks import write_hook_suggestions
 from .moments import find_moments
 from .probe import probe_video
@@ -91,8 +92,8 @@ def main() -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     generated_srt = None
-    run_transcription = args.transcribe or args.find_moments
-    run_scene_detection = args.detect_scenes or args.find_moments or args.describe_scenes or args.recognize_events or args.recognize_actions
+    run_transcription = args.transcribe or args.find_moments or args.create_edit_plan
+    run_scene_detection = args.detect_scenes or args.find_moments or args.create_edit_plan or args.describe_scenes or args.recognize_events or args.recognize_actions
     if run_transcription:
         transcript_path, generated_srt = transcribe_video(
             args.source, output_dir, model_size=args.whisper_model
@@ -177,7 +178,7 @@ def main() -> int:
             "background_music_added": bool(args.music),
             "automatic_transcription": bool(run_transcription),
             "visual_scene_detection": bool(run_scene_detection),
-            "best_moment_ranking": bool(args.find_moments),
+            "best_moment_ranking": bool(args.find_moments or args.create_edit_plan),\n            "reviewable_edit_decision_list": bool(edit_decision_path),\n            "automatic_clip_rendering": False,
             "visual_signals_in_moment_ranking": bool(args.find_moments and args.describe_scenes),
             "semantic_scene_understanding": False,
             "semantic_frame_event_tagging": bool(args.recognize_events),
