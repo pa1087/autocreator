@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .moments import find_moments
 from .probe import probe_video
 from .renderer import render_vertical
 from .scenes import detect_scenes
@@ -36,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Detect visual shot boundaries and write scenes.json (requires the vision extra)",
     )
     parser.add_argument(
+        "--find-moments",
+        action="store_true",
+        help="Transcribe and detect shots, then rank 15-60 second clip candidates",
+    )
+    parser.add_argument(
         "--scene-threshold",
         type=float,
         default=27.0,
@@ -51,7 +57,9 @@ def main() -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     generated_srt = None
-    if args.transcribe:
+    run_transcription = args.transcribe or args.find_moments
+    run_scene_detection = args.detect_scenes or args.find_moments
+    if run_transcription:
         transcript_path, generated_srt = transcribe_video(
             args.source, output_dir, model_size=args.whisper_model
         )
@@ -59,11 +67,18 @@ def main() -> int:
         print(f"Subtitles: {generated_srt}")
 
     scenes_path = None
-    if args.detect_scenes:
+    if run_scene_detection:
         scenes_path = detect_scenes(
             args.source, output_dir, threshold=args.scene_threshold
         )
         print(f"Scene boundaries: {scenes_path}")
+
+    moments_path = None
+    if args.find_moments:
+        moments_path = find_moments(
+            scenes_path, output_dir / "transcript.json", output_dir
+        )
+        print(f"Ranked moments: {moments_path}")
 
     subtitles = args.subtitles or generated_srt
     video_path = render_vertical(
@@ -81,8 +96,9 @@ def main() -> int:
         "features": {
             "subtitles_burned_in": bool(subtitles),
             "background_music_added": bool(args.music),
-            "automatic_transcription": bool(args.transcribe),
-            "visual_scene_detection": bool(args.detect_scenes),
+            "automatic_transcription": bool(run_transcription),
+            "visual_scene_detection": bool(run_scene_detection),
+            "best_moment_ranking": bool(args.find_moments),
             "semantic_scene_understanding": False,
             "ai_hook_generation": False,
         },
