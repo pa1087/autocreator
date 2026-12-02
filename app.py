@@ -24,6 +24,7 @@ with st.sidebar:
     st.header("Edit settings")
     model = st.selectbox("Speech recognition model", ["tiny", "base", "small", "medium", "large-v3"], index=1)
     clip_count = st.slider("Maximum selected clips", min_value=1, max_value=8, value=3)
+    opening_title = st.text_input("Opening title (optional)", placeholder="A short hook for the first 3 seconds")
     target_duration = st.slider("Target Reel duration (seconds)", min_value=15, max_value=180, value=90, step=5)
     use_visual = st.checkbox("Add local scene descriptions (slower)", value=False)
     use_actions = st.checkbox("Add local action estimates (slower)", value=False)
