@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .activity import detect_visual_activity
 from .hooks import write_hook_suggestions
 from .moments import find_moments
 from .probe import probe_video
@@ -48,6 +49,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=3,
         help="Number of frames to caption per scene (default: 3)",
+    )
+    parser.add_argument(
+        "--visual-change-threshold",
+        type=float,
+        default=0.08,
+        help="Threshold for flagging large sampled-frame changes (0-1; default: 0.08)",
     )
     parser.add_argument(
         "--find-moments",
@@ -93,6 +100,21 @@ def main() -> int:
             samples_per_scene=args.visual_samples_per_scene,
         )
         print(f"Visual descriptions: {visual_path}")
+        visual_payload = json.loads(visual_path.read_text(encoding="utf-8"))
+        activity_events = detect_visual_activity(
+            visual_payload.get("scenes", []),
+            change_threshold=args.visual_change_threshold,
+        )
+        activity_path = output_dir / "visual-activity.json"
+        activity_path.write_text(json.dumps({
+            "method": "thresholded pixel-level differences between sampled frames",
+            "semantic_action_recognition": False,
+            "threshold": args.visual_change_threshold,
+            "event_count": len(activity_events),
+            "events": activity_events,
+            "limitations": "A high visual-change score does not identify the action or its cause; camera movement, cuts, lighting, and object movement can all contribute.",
+        }, indent=2) + "\\n", encoding="utf-8")
+        print(f"Visual activity intervals: {activity_path}")
 
     moments_path = None
     if args.find_moments:
@@ -127,6 +149,7 @@ def main() -> int:
             "semantic_scene_understanding": False,
             "visual_scene_descriptions": bool(args.describe_scenes),
             "multi_frame_visual_timeline": bool(args.describe_scenes),
+            "heuristic_visual_activity_detection": bool(args.describe_scenes),
             "local_image_captioning": bool(args.describe_scenes),
             "ai_hook_generation": False,
             "local_hook_suggestions": bool(args.find_moments),
