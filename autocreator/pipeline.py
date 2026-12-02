@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from .activity import detect_visual_activity
+from .action_recognition import recognize_video_actions
 from .event_recognition import DEFAULT_EVENT_LABELS, recognize_scene_events
 from .hooks import write_hook_suggestions
 from .moments import find_moments
@@ -58,6 +59,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Threshold for flagging large sampled-frame changes (0-1; default: 0.08)",
     )
     parser.add_argument(
+        "--recognize-actions", action="store_true",
+        help="Classify short video clips with local R3D-18 (requires the action extra)",
+    )
+    parser.add_argument("--action-clips-per-scene", type=int, default=1, help="Temporal clips to sample per scene (default: 1)")
+    parser.add_argument("--action-clip-seconds", type=float, default=1.0, help="Duration of each sampled action clip in seconds (default: 1)")
+    parser.add_argument(
         "--recognize-events", action="store_true",
         help="Tag sampled frames with local CLIP semantic labels (requires vision and captioning extras)",
     )
@@ -85,7 +92,7 @@ def main() -> int:
 
     generated_srt = None
     run_transcription = args.transcribe or args.find_moments
-    run_scene_detection = args.detect_scenes or args.find_moments or args.describe_scenes or args.recognize_events
+    run_scene_detection = args.detect_scenes or args.find_moments or args.describe_scenes or args.recognize_events or args.recognize_actions
     if run_transcription:
         transcript_path, generated_srt = transcribe_video(
             args.source, output_dir, model_size=args.whisper_model
@@ -122,6 +129,15 @@ def main() -> int:
             "limitations": "A high visual-change score does not identify the action or its cause; camera movement, cuts, lighting, and object movement can all contribute.",
         }, indent=2) + "\n", encoding="utf-8")
         print(f"Visual activity intervals: {activity_path}")
+
+    recognized_actions_path = None
+    if args.recognize_actions:
+        recognized_actions_path = recognize_video_actions(
+            args.source, scenes_path, output_dir,
+            clips_per_scene=args.action_clips_per_scene,
+            clip_seconds=args.action_clip_seconds,
+        )
+        print(f"Recognized temporal actions: {recognized_actions_path}")
 
     semantic_events_path = None
     if args.recognize_events:
@@ -165,7 +181,7 @@ def main() -> int:
             "visual_signals_in_moment_ranking": bool(args.find_moments and args.describe_scenes),
             "semantic_scene_understanding": False,
             "semantic_frame_event_tagging": bool(args.recognize_events),
-            "temporal_action_recognition": False,
+            "temporal_action_recognition": bool(args.recognize_actions),
             "visual_scene_descriptions": bool(args.describe_scenes),
             "multi_frame_visual_timeline": bool(args.describe_scenes),
             "heuristic_visual_activity_detection": bool(args.describe_scenes),
