@@ -49,6 +49,8 @@ if uploaded is not None:
                 "--edit-plan-duration", str(target_duration),
                 "--output-dir", str(output),
             ]
+            if opening_title.strip():
+                command.extend(["--title", opening_title.strip()])
             if use_visual:
                 command.append("--describe-scenes")
             if use_actions:
