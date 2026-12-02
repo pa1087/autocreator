@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,9 +12,73 @@ from pathlib import Path
 import streamlit as st
 
 
+def _has_audio(path: Path) -> bool:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("ffprobe was not found. Install FFmpeg and make sure ffprobe is on PATH.")
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+         "stream=index", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True,
+    )
+    return bool(result.stdout.strip())
+
+
+def _combine_videos(video_paths: list[Path], workspace: Path) -> Path:
+    """Normalize uploaded clips to matching streams, then concatenate in upload order."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg was not found. Install FFmpeg and make sure it is on PATH.")
+
+    normalized: list[Path] = []
+    for index, source in enumerate(video_paths, start=1):
+        target = workspace / f"normalized-{index:03d}.mp4"
+        video_filter = (
+            "[0:v:0]scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,fps=30,setsar=1,format=yuv420p[v]"
+        )
+        command = [ffmpeg, "-y", "-i", str(source)]
+        if _has_audio(source):
+            command.extend([
+                "-filter_complex", f"{video_filter};[0:a:0]aresample=48000,"
+                "aformat=sample_fmts=fltp:channel_layouts=stereo[a]",
+                "-map", "[v]", "-map", "[a]",
+            ])
+        else:
+            command.extend([
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                "-filter_complex", video_filter,
+                "-map", "[v]", "-map", "1:a:0", "-shortest",
+            ])
+        command.extend([
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-movflags", "+faststart", str(target),
+        ])
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(f"Could not prepare {source.name}: {(result.stderr or '')[-2500:]}")
+        normalized.append(target)
+
+    concat_file = workspace / "clips-to-join.txt"
+    concat_file.write_text(
+        "".join(f"file '{path.as_posix()}'\\n" for path in normalized),
+        encoding="utf-8",
+    )
+    combined = workspace / "combined-source.mp4"
+    result = subprocess.run(
+        [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+         "-c", "copy", "-movflags", "+faststart", str(combined)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"Could not join the uploaded clips: {(result.stderr or '')[-2500:]}")
+    return combined
+
+
 st.set_page_config(page_title="AutoCreator", page_icon="🎬", layout="wide")
 st.title("🎬 AutoCreator")
-st.caption("Turn a raw video into a first-pass vertical Reel — processed on your machine.")
+st.caption("Turn raw videos into a first-pass vertical Reel — processed on your machine.")
 
 st.info(
     "Privacy-first: files are written to a temporary local folder and processed by "
@@ -29,49 +94,67 @@ with st.sidebar:
     use_visual = st.checkbox("Add local scene descriptions (slower)", value=False)
     use_actions = st.checkbox("Add local action estimates (slower)", value=False)
 
-uploaded = st.file_uploader("Upload a source video", type=["mp4", "mov", "m4v", "mkv", "webm"])
+uploaded_files = st.file_uploader(
+    "Upload source videos (select multiple clips)",
+    type=["mp4", "mov", "m4v", "mkv", "webm"],
+    accept_multiple_files=True,
+)
 music = st.file_uploader("Optional background music (mixed softly under your voice)", type=["mp3", "wav", "m4a", "aac"])
-st.caption("Voice audio is cleaned up and normalized automatically. Captions use short phrases near the lower part of the frame. Use music you own or are licensed to use.")
+st.caption("Selected videos are joined in the order shown above. Voice audio is cleaned up and normalized automatically. Captions use short phrases near the lower part of the frame. Use music you own or are licensed to use.")
 
-if uploaded is not None:
-    st.write(f"**Selected:** {uploaded.name} · {uploaded.size / (1024 * 1024):.1f} MB")
+if uploaded_files:
+    st.write(f"**Selected videos:** {len(uploaded_files)}")
+    for index, video in enumerate(uploaded_files, start=1):
+        st.write(f"{index}. {video.name} · {video.size / (1024 * 1024):.1f} MB")
+
     if st.button("Create my Reel", type="primary", use_container_width=True):
-        suffix = Path(uploaded.name).suffix.lower() or ".mp4"
         with tempfile.TemporaryDirectory(prefix="autocreator-ui-") as workspace:
             root = Path(workspace)
-            source = root / f"source{suffix}"
             output = root / "output"
-            source.write_bytes(uploaded.getvalue())
-            command = [
-                sys.executable, "-m", "autocreator", str(source),
-                "--auto-edit", "--whisper-model", model,
-                "--edit-plan-clips", str(clip_count),
-                "--edit-plan-duration", str(target_duration),
-                "--output-dir", str(output),
-            ]
-            if opening_title.strip():
-                command.extend(["--title", opening_title.strip()])
-            if use_visual:
-                command.append("--describe-scenes")
-            if use_actions:
-                command.append("--recognize-actions")
-            if music is not None:
-                music_path = root / f"music{Path(music.name).suffix.lower()}"
-                music_path.write_bytes(music.getvalue())
-                command.extend(["--music", str(music_path)])
+            try:
+                source_paths = []
+                for index, video in enumerate(uploaded_files, start=1):
+                    suffix = Path(video.name).suffix.lower() or ".mp4"
+                    source = root / f"upload-{index:03d}{suffix}"
+                    source.write_bytes(video.getvalue())
+                    source_paths.append(source)
 
-            with st.spinner("Analyzing, selecting clips, and rendering locally… This can take several minutes."):
-                try:
+                with st.spinner("Preparing and joining your videos…"):
+                    source = source_paths[0] if len(source_paths) == 1 else _combine_videos(source_paths, root)
+
+                command = [
+                    sys.executable, "-m", "autocreator", str(source),
+                    "--auto-edit", "--whisper-model", model,
+                    "--edit-plan-clips", str(clip_count),
+                    "--edit-plan-duration", str(target_duration),
+                    "--output-dir", str(output),
+                ]
+                if opening_title.strip():
+                    command.extend(["--title", opening_title.strip()])
+                if use_visual:
+                    command.append("--describe-scenes")
+                if use_actions:
+                    command.append("--recognize-actions")
+                if music is not None:
+                    music_path = root / f"music{Path(music.name).suffix.lower()}"
+                    music_path.write_bytes(music.getvalue())
+                    command.extend(["--music", str(music_path)])
+
+                with st.spinner("Analyzing, selecting clips, and rendering locally… This can take several minutes."):
                     result = subprocess.run(
                         command, capture_output=True, text=True, timeout=60 * 60,
                         env={**os.environ, "PYTHONUNBUFFERED": "1"},
                     )
-                except subprocess.TimeoutExpired:
-                    st.error("Processing exceeded the one-hour safety limit. Try a shorter video or a smaller Whisper model.")
-                    st.stop()
+            except subprocess.TimeoutExpired:
+                st.error("Processing exceeded the one-hour safety limit. Try fewer/shorter videos or a smaller Whisper model.")
+                st.stop()
+            except Exception as exc:
+                st.error("AutoCreator could not prepare the uploaded videos.")
+                st.code(str(exc)[-8000:])
+                st.stop()
 
             if result.returncode != 0:
-                st.error("AutoCreator could not finish this video.")
+                st.error("AutoCreator could not finish these videos.")
                 with st.expander("Technical details"):
                     st.code((result.stderr or result.stdout or "No process output")[-12000:])
                 st.stop()
@@ -105,10 +188,10 @@ if uploaded is not None:
 else:
     st.markdown("### How it works")
     st.markdown(
-        "1. Upload a video.\n"
-        "2. AutoCreator transcribes speech and detects scenes locally.\n"
-        "3. It ranks candidate moments and assembles a short edit.\n"
-        "4. Preview and download the 9:16 result."
+        "1. Select one or more source videos.\n"
+        "2. AutoCreator joins them in the selected order.\n"
+        "3. It transcribes speech, detects scenes, and ranks candidate moments.\n"
+        "4. It assembles, previews, and exports a 9:16 Reel."
     )
     st.warning(
         "This is an experimental first-pass editor. Moment selection is heuristic, "
