@@ -10,9 +10,10 @@ Open-source, local-first video editing automation for content creators. The firs
 - Optionally add creator-owned or properly licensed background music.
 - **Optional local speech-to-text** with faster-whisper (Whisper models).
 - **Optional visual shot-boundary detection** with PySceneDetect.
-- Export transcript, timestamped subtitles, scene manifest, caption placeholder, and JSON edit manifest.
+- **Heuristic best-moment ranking** using scene-aligned 15–60 second windows and timestamped speech coverage.
+- Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, caption placeholder, and JSON edit manifest.
 
-Shot-boundary detection finds visual cuts; it does not yet understand what is happening in a scene, rank moments by meaning, or generate hooks. Those semantic AI features remain on the roadmap.
+Moment ranking uses duration fit, speech coverage, and approximate speech density. It is a measurable shortlist—not semantic understanding, emotional analysis, or a guarantee that a clip is compelling.
 
 ## Requirements
 
@@ -59,7 +60,15 @@ Detect visual shot boundaries and save a scene manifest:
 python -m autocreator input/raw/your-video.mp4 --detect-scenes
 ```
 
-Run both features together:
+Run transcription and shot detection, then rank short-form clip candidates:
+
+```bash
+python -m autocreator input/raw/your-video.mp4 --find-moments
+```
+
+This creates `transcript.json`, `scenes.json`, and `best-moments.json` in addition to the rendered Reel. The `--find-moments` option automatically runs both local Whisper transcription and PySceneDetect.
+
+You can also run transcription and shot detection without ranking:
 
 ```bash
 python -m autocreator input/raw/your-video.mp4 --transcribe --detect-scenes
@@ -76,8 +85,9 @@ Whisper model sizes: `tiny`, `base`, `small`, `medium`, and `large-v3`. Larger m
 Outputs are written to `output/`:
 
 - `final-video.mp4`
-- `transcript.txt` and `captions.srt` (when `--transcribe` is used)
-- `scenes.json` (when `--detect-scenes` is used)
+- `transcript.txt`, `captions.srt`, and `transcript.json` (when transcription is used)
+- `scenes.json` (when scene detection is used)
+- `best-moments.json` (when `--find-moments` is used)
 - `caption.txt`
 - `edit-plan.json`
 
@@ -92,8 +102,8 @@ The default image contains FFmpeg and the rendering app. To use transcription or
 1. Reliable local rendering pipeline.
 2. Speech transcription and timestamped subtitles.
 3. Visual shot-boundary detection.
-4. Semantic scene understanding and moment ranking.
-5. Hook and story-structure suggestions.
+4. Heuristic scene-aligned moment ranking.
+5. Semantic scene understanding and hook/story-structure suggestions.
 6. Automatic pacing, cuts, and music ducking.
 7. Creator style profiles and export presets for more platforms.
 
