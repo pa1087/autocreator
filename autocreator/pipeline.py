@@ -123,7 +123,7 @@ def main() -> int:
             }]
             scene_payload["scene_count"] = 1
             scene_payload["fallback"] = "entire source video; scene detector returned no boundaries"
-            scenes_path.write_text(json.dumps(scene_payload, indent=2) + "\\n", encoding="utf-8")
+            scenes_path.write_text(json.dumps(scene_payload, indent=2) + "\n", encoding="utf-8")
         print(f"Scene boundaries: {scenes_path}")
 
     visual_path = None
