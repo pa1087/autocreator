@@ -13,7 +13,7 @@ from .edit_plan import create_edit_decision_list
 from .hooks import write_hook_suggestions
 from .moments import find_moments
 from .probe import probe_video
-from .renderer import render_vertical
+from .renderer import render_edit_decision_list, render_vertical
 from .scenes import detect_scenes
 from .transcribe import transcribe_video
 from .visual import describe_scenes
@@ -71,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--event-model", default="openai/clip-vit-base-patch32", help="Local zero-shot image classification model ID")
     parser.add_argument("--event-labels", nargs="+", default=None, help="Optional candidate event labels; provide at least two")
+    parser.add_argument("--auto-edit", action="store_true", help="Analyze, select, cut, and render a vertical Reel from the best-moment edit plan")
     parser.add_argument("--create-edit-plan", action="store_true", help="Build a human-reviewable edit decision list from ranked moments")
     parser.add_argument("--edit-plan-clips", type=int, default=3, help="Maximum selected clips (default: 3)")
     parser.add_argument("--edit-plan-duration", type=float, default=90.0, help="Target planned duration in seconds (default: 90)")
@@ -95,8 +96,8 @@ def main() -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     generated_srt = None
-    run_transcription = args.transcribe or args.find_moments or args.create_edit_plan
-    run_scene_detection = args.detect_scenes or args.find_moments or args.create_edit_plan or args.describe_scenes or args.recognize_events or args.recognize_actions
+    run_transcription = args.transcribe or args.find_moments or args.create_edit_plan or args.auto_edit
+    run_scene_detection = args.detect_scenes or args.find_moments or args.create_edit_plan or args.auto_edit or args.describe_scenes or args.recognize_events or args.recognize_actions
     if run_transcription:
         transcript_path, generated_srt = transcribe_video(
             args.source, output_dir, model_size=args.whisper_model
@@ -154,7 +155,7 @@ def main() -> int:
         print(f"Semantic frame events: {semantic_events_path}")
 
     moments_path = None
-    if args.find_moments or args.create_edit_plan:
+    if args.find_moments or args.create_edit_plan or args.auto_edit:
         moments_path = find_moments(
             scenes_path, output_dir / "transcript.json", output_dir,
             visual_path=output_dir / "visual-descriptions.json" if visual_path else None,
@@ -193,7 +194,7 @@ def main() -> int:
             "visual_scene_detection": bool(run_scene_detection),
             "best_moment_ranking": bool(args.find_moments or args.create_edit_plan),
             "reviewable_edit_decision_list": bool(edit_decision_path),
-            "automatic_clip_rendering": False,
+            "automatic_clip_rendering": bool(args.auto_edit),
             "visual_signals_in_moment_ranking": bool(args.find_moments and args.describe_scenes),
             "semantic_scene_understanding": False,
             "semantic_frame_event_tagging": bool(args.recognize_events),
