@@ -15,6 +15,7 @@ dev = ["pytest>=8.0"]
 ai = ["faster-whisper>=1.1.0"]
 vision = ["scenedetect[opencv]>=0.6.4"]
 captioning = ["transformers>=4.40.0", "torch>=2.2.0", "Pillow>=10.0.0"]
+action = ["torch>=2.2.0", "torchvision>=0.17.0"]
 
 [tool.setuptools.packages.find]
 include = ["autocreator*"]
