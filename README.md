@@ -13,6 +13,7 @@ Open-source, local-first video editing automation for content creators. The firs
 - **Heuristic best-moment ranking** using scene-aligned 15–60 second windows and timestamped speech coverage.
 - **Local hook and story-structure drafts** generated from the ranked clip transcripts.
 - **Optional multi-frame visual timelines** using BLIP captions across each scene plus a coarse frame-difference signal.\n- **Heuristic visual activity intervals** that flag large changes between sampled frames for human review.
+- **Optional local semantic frame event tagging** with CLIP zero-shot image classification.
 - Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, hook suggestions, caption placeholder, and JSON edit manifest.
 
 Moment ranking uses duration fit, speech coverage, approximate speech density, and (when supplied) coverage of scenes with visual captions. Visual captions contribute only a small signal; they are not a measure of visual quality or story meaning. Hook drafts use simple transcript templates. Review and edit suggestions before publishing.
@@ -36,7 +37,7 @@ On Windows, activate with `.venv\\Scripts\\activate`.
 
 - `ai` installs faster-whisper. The first transcription run downloads the selected model; model files are cached locally. Transcription runs on CPU with int8 quantization by default. No audio is sent to a hosted transcription API.
 - `vision` installs PySceneDetect and OpenCV for visual shot-boundary detection and frame sampling.
-- `captioning` installs Transformers, PyTorch, and Pillow for local BLIP image captioning. The model is downloaded and cached on first use; inference runs on CPU by default.
+- `captioning` installs Transformers, PyTorch, and Pillow for local BLIP image captioning and CLIP-based semantic frame tagging. The model is downloaded and cached on first use; inference runs on CPU by default.
 
 ## Run
 
@@ -72,6 +73,16 @@ python -m autocreator input/raw/your-video.mp4 --describe-scenes
 
 This writes `visual-descriptions.json` with several frame captions per scene and a normalized frame-difference score between sampled frames. Increase or decrease the number of samples with `--visual-samples-per-scene 5`. Frame differences are only a coarse change proxy, not action recognition. The pipeline also writes `visual-activity.json`, flagging intervals where sampled frames differ substantially. High scores can reflect camera movement, cuts, lighting, or object movement; they do not identify the action or its cause. Tune the threshold with `--visual-change-threshold 0.10` (range 0–1). To include the visual timeline in moment ranking, run both options together: `--find-moments --describe-scenes`.
 
+
+Tag sampled frames with local semantic event labels (install `vision` and `captioning` extras):
+
+```bash
+pip install -e ".[vision,captioning]"
+python -m autocreator input/raw/your-video.mp4 --recognize-events
+```
+
+This writes `semantic-events.json` with per-frame candidate labels and scene-level aggregates. CLIP compares each sampled still image with the supplied candidate labels. Customize labels with `--event-labels "a person singing" "a person dancing" "a person speaking to camera"`; choose a different compatible model with `--event-model`. The default model is downloaded and cached on first use; inference runs locally on CPU. Scores are relative to the candidate labels, not calibrated probabilities. This is semantic tagging of still frames, **not temporal action recognition**: it cannot reliably infer motion, sequence, intent, or what happened between sampled frames.
+
 Run transcription and shot detection, then rank short-form clip candidates:
 
 ```bash
@@ -101,6 +112,7 @@ Outputs are written to `output/`:
 - `scenes.json` (when scene detection is used)
 - `best-moments.json` and `hook-suggestions.json` (when `--find-moments` is used; visual caption signals are included when combined with `--describe-scenes`)
 - `visual-descriptions.json` and `visual-activity.json` (when `--describe-scenes` is used)
+- `semantic-events.json` (when `--recognize-events` is used)
 - `caption.txt`
 - `edit-plan.json`
 
