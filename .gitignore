@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.DS_Store
+
+# Creator assets and generated media
+input/raw/*
+!input/raw/.gitkeep
+input/music/*
+!input/music/.gitkeep
+input/subtitles/*
+!input/subtitles/.gitkeep
+output/*
+!output/.gitkeep
