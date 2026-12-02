@@ -11,9 +11,10 @@ Open-source, local-first video editing automation for content creators. The firs
 - **Optional local speech-to-text** with faster-whisper (Whisper models).
 - **Optional visual shot-boundary detection** with PySceneDetect.
 - **Heuristic best-moment ranking** using scene-aligned 15–60 second windows and timestamped speech coverage.
-- Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, caption placeholder, and JSON edit manifest.
+- **Local hook and story-structure drafts** generated from the ranked clip transcripts.
+- Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, hook suggestions, caption placeholder, and JSON edit manifest.
 
-Moment ranking uses duration fit, speech coverage, and approximate speech density. It is a measurable shortlist—not semantic understanding, emotional analysis, or a guarantee that a clip is compelling.
+Moment ranking uses duration fit, speech coverage, and approximate speech density. Hook drafts use simple transcript templates; they do not use a language model or analyze video meaning. Review and edit suggestions before publishing.
 
 ## Requirements
 
@@ -66,7 +67,7 @@ Run transcription and shot detection, then rank short-form clip candidates:
 python -m autocreator input/raw/your-video.mp4 --find-moments
 ```
 
-This creates `transcript.json`, `scenes.json`, and `best-moments.json` in addition to the rendered Reel. The `--find-moments` option automatically runs both local Whisper transcription and PySceneDetect.
+This creates `transcript.json`, `scenes.json`, `best-moments.json`, and `hook-suggestions.json` in addition to the rendered Reel. The `--find-moments` option automatically runs local Whisper transcription, PySceneDetect, and transcript-based hook/story draft generation.
 
 You can also run transcription and shot detection without ranking:
 
@@ -87,7 +88,7 @@ Outputs are written to `output/`:
 - `final-video.mp4`
 - `transcript.txt`, `captions.srt`, and `transcript.json` (when transcription is used)
 - `scenes.json` (when scene detection is used)
-- `best-moments.json` (when `--find-moments` is used)
+- `best-moments.json` and `hook-suggestions.json` (when `--find-moments` is used)
 - `caption.txt`
 - `edit-plan.json`
 
