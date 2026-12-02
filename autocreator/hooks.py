@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Mapping, Sequence
 
-_SENTENCE_END = re.compile(r"(?<=[.!?])\\s+")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 def _sentences(text: str) -> list[str]:
     return [part.strip() for part in _SENTENCE_END.split(text.strip()) if part.strip()]
@@ -54,5 +54,5 @@ def write_hook_suggestions(moments_path: str | Path, output_dir: str | Path) -> 
         "method": "local transcript templates",
         "language_model_used": False,
         "suggestions": suggestions,
-    }, indent=2) + "\\n", encoding="utf-8")
+    }, indent=2) + "\n", encoding="utf-8")
     return output_path
