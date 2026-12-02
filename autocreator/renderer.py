@@ -114,7 +114,7 @@ def render_edit_decision_list(
 
         concat_file = temp_path / "concat.txt"
         concat_file.write_text(
-            "".join(f"file '{path.as_posix()}'\\n" for path in segment_paths),
+            "".join(f"file '{path.as_posix()}'\n" for path in segment_paths),
             encoding="utf-8",
         )
         joined_path = temp_path / "joined.mp4"
