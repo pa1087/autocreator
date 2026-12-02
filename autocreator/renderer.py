@@ -42,8 +42,12 @@ def render_vertical(
         subtitle_path = Path(subtitles)
         if not subtitle_path.is_file():
             raise FileNotFoundError(f"Subtitle file not found: {subtitle_path}")
-        escaped = str(subtitle_path.resolve()).replace("\\", "/").replace(":", "\\:")
-        filters.append(f"subtitles='{escaped}'")
+        # Escape the filename for FFmpeg's filter-option parser. subprocess
+        # passes argv directly, so shell quoting is neither needed nor useful.
+        escaped = str(subtitle_path.resolve()).replace("\\", "\\\\")
+        for character in (":", "'", ",", "[", "]", " "):
+            escaped = escaped.replace(character, "\\" + character)
+        filters.append(f"subtitles=filename={escaped}")
 
     command = [ffmpeg, "-y", "-i", str(source_path)]
     if music:
