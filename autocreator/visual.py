@@ -44,7 +44,7 @@ def describe_scenes(
         from transformers import pipeline
     except ImportError as exc:
         raise RuntimeError(
-            'Visual descriptions require the captioning extra. Install it with: pip install -e ".[captioning]"'
+            'Visual descriptions require the captioning extra. Install it with: pip install -e ".[vision,captioning]"'
         ) from exc
 
     try:
