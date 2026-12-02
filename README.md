@@ -12,7 +12,7 @@ Open-source, local-first video editing automation for content creators. The firs
 - **Optional visual shot-boundary detection** with PySceneDetect.
 - **Heuristic best-moment ranking** using scene-aligned 15–60 second windows and timestamped speech coverage.
 - **Local hook and story-structure drafts** generated from the ranked clip transcripts.
-- **Optional multi-frame visual timelines** using BLIP captions across each scene plus a coarse frame-difference signal.
+- **Optional multi-frame visual timelines** using BLIP captions across each scene plus a coarse frame-difference signal.\n- **Heuristic visual activity intervals** that flag large changes between sampled frames for human review.
 - Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, hook suggestions, caption placeholder, and JSON edit manifest.
 
 Moment ranking uses duration fit, speech coverage, approximate speech density, and (when supplied) coverage of scenes with visual captions. Visual captions contribute only a small signal; they are not a measure of visual quality or story meaning. Hook drafts use simple transcript templates. Review and edit suggestions before publishing.
@@ -70,7 +70,7 @@ pip install -e ".[vision,captioning]"
 python -m autocreator input/raw/your-video.mp4 --describe-scenes
 ```
 
-This writes `visual-descriptions.json` with several frame captions per scene and a normalized frame-difference score between sampled frames. Increase or decrease the number of samples with `--visual-samples-per-scene 5`. Frame differences are only a coarse change proxy, not action recognition. To include the visual timeline in moment ranking, run both options together: `--find-moments --describe-scenes`.
+This writes `visual-descriptions.json` with several frame captions per scene and a normalized frame-difference score between sampled frames. Increase or decrease the number of samples with `--visual-samples-per-scene 5`. Frame differences are only a coarse change proxy, not action recognition. The pipeline also writes `visual-activity.json`, flagging intervals where sampled frames differ substantially. High scores can reflect camera movement, cuts, lighting, or object movement; they do not identify the action or its cause. Tune the threshold with `--visual-change-threshold 0.10` (range 0–1). To include the visual timeline in moment ranking, run both options together: `--find-moments --describe-scenes`.
 
 Run transcription and shot detection, then rank short-form clip candidates:
 
@@ -100,7 +100,7 @@ Outputs are written to `output/`:
 - `transcript.txt`, `captions.srt`, and `transcript.json` (when transcription is used)
 - `scenes.json` (when scene detection is used)
 - `best-moments.json` and `hook-suggestions.json` (when `--find-moments` is used; visual caption signals are included when combined with `--describe-scenes`)
-- `visual-descriptions.json` (when `--describe-scenes` is used)
+- `visual-descriptions.json` and `visual-activity.json` (when `--describe-scenes` is used)
 - `caption.txt`
 - `edit-plan.json`
 
