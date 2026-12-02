@@ -31,7 +31,7 @@ Create and activate a virtual environment, then install the extras you need:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[ai,vision,dev]"
+pip install -e ".[ai,vision,ui,dev]"
 ```
 
 On Windows, activate with `.venv\\Scripts\\activate`.
@@ -109,7 +109,7 @@ Create a human-reviewable edit decision list from the same analysis:
 python -m autocreator input/raw/your-video.mp4 --create-edit-plan
 ```
 
-This also writes `edit-decision-list.json`, selecting up to three high-ranked, non-overlapping source ranges within a 90-second target. Tune the selection with `--edit-plan-clips 4` and `--edit-plan-duration 75`. Add `--recognize-actions` to attach optional R3D-18 action estimates to overlapping scenes (install the `action` extra). The list preserves source timestamps and rationales for review; **it does not cut or render those selected clips yet**. Moment scores and action labels are estimates, so review the proposed ranges before publishing.
+This also writes `edit-decision-list.json`, selecting up to three high-ranked, non-overlapping source ranges within a 90-second target. Tune the selection with `--edit-plan-clips 4` and `--edit-plan-duration 75`. Add `--recognize-actions` to attach optional R3D-18 action estimates to overlapping scenes (install the `action` extra). The list preserves source timestamps and rationales for review. Use `--auto-edit` to cut and render the selected clips into `final-video.mp4`. Moment scores and action labels are estimates, so review the proposed ranges before publishing.
 
 You can also run transcription and shot detection without ranking:
 
@@ -138,6 +138,17 @@ Outputs are written to `output/`:
 - `edit-plan.json`
 
 An explicitly supplied `--subtitles` file takes precedence over generated subtitles for rendering.
+
+## Local creator interface
+
+Install the optional UI dependency and start the local app:
+
+```bash
+pip install -e ".[ai,vision,ui]"
+streamlit run app.py
+```
+
+Open the local address printed by Streamlit, upload a source video, choose the clip count and target duration, then create and preview the first-pass Reel. Processing runs locally; the app does not upload your video to a hosted editing service. Optional visual descriptions and action estimates require the `captioning` and `action` extras respectively. The interface is experimental and currently keeps the finished result only for the current app session; download it before closing or rerunning the app.
 
 ## Docker
 
