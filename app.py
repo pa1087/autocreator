@@ -62,7 +62,7 @@ def _combine_videos(video_paths: list[Path], workspace: Path) -> Path:
 
     concat_file = workspace / "clips-to-join.txt"
     concat_file.write_text(
-        "".join(f"file '{path.as_posix()}'\\n" for path in normalized),
+        "".join(f"file '{path.as_posix()}'\n" for path in normalized),
         encoding="utf-8",
     )
     combined = workspace / "combined-source.mp4"
