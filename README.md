@@ -4,60 +4,74 @@ Open-source, local-first video editing automation for content creators. The firs
 
 ## Current MVP
 
-This starter project provides a command-line video rendering pipeline:
-
 - Probe and validate a source video with FFprobe.
 - Render a vertical 9:16 MP4 using FFmpeg.
 - Optionally burn in an SRT subtitle file.
 - Optionally add creator-owned or properly licensed background music.
-- Export a caption placeholder and a JSON edit manifest.
+- **Optional local speech-to-text** with faster-whisper (Whisper models).
+- Export a transcript, timestamped SRT subtitles, caption placeholder, and JSON edit manifest.
 
-> This is an initial rendering scaffold. Automatic semantic scene selection, transcription, AI hook generation, and intelligent storytelling are roadmap items, not implemented features yet.
+Automatic semantic scene selection, AI hook generation, and intelligent storytelling are still roadmap items.
 
 ## Requirements
 
 - Python 3.11+
 - FFmpeg and FFprobe installed and available on PATH
 
-## Quick start
+## Install
+
+Create and activate a virtual environment, then install the project:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e ".[ai,dev]"
 ```
 
 On Windows, activate with `.venv\\Scripts\\activate`.
 
-Place your source video in `input/raw/`. Optional assets:
+The `ai` extra installs faster-whisper. The first transcription run downloads the selected model; model files are cached locally. Transcription runs on CPU with int8 quantization by default. No audio is sent to a hosted transcription API.
 
-- `input/subtitles/captions.srt`
+## Run
+
+Put your source video in `input/raw/`. Optional assets:
+
+- `input/subtitles/captions.srt` (existing subtitles)
 - `input/music/background.mp3` (only music you own or are licensed to use)
 
-Run:
+Render without transcription:
 
 ```bash
 python -m autocreator input/raw/your-video.mp4
 ```
 
-Optional arguments:
+Transcribe locally, generate subtitles, burn them into the Reel, and render:
 
 ```bash
-python -m autocreator --help
+python -m autocreator input/raw/your-video.mp4 --transcribe
 ```
+
+Choose a different Whisper model:
+
+```bash
+python -m autocreator input/raw/your-video.mp4 --transcribe --whisper-model small
+```
+
+Available model sizes: `tiny`, `base`, `small`, `medium`, and `large-v3`. Larger models generally improve accuracy but require more time and memory. Start with `base` on a typical CPU.
 
 Outputs are written to `output/`:
 
 - `final-video.mp4`
+- `transcript.txt` (when `--transcribe` is used)
+- `captions.srt` (when `--transcribe` is used)
 - `caption.txt`
 - `edit-plan.json`
 
+An explicitly supplied `--subtitles` file takes precedence over generated subtitles for rendering.
+
 ## Docker
 
-```bash
-docker build -t autocreator .
-docker run --rm -v "$PWD/input:/app/input" -v "$PWD/output:/app/output" autocreator input/raw/your-video.mp4
-```
+The default image contains FFmpeg and the rendering app. To use transcription, install the AI extra in the image build or create a dedicated AI-enabled image; the model will be downloaded and cached at runtime.
 
 ## Project direction
 
@@ -72,7 +86,7 @@ Large raw videos should be processed by a local worker or dedicated storage-back
 
 ## Privacy and licensing
 
-Do not commit raw personal videos, credentials, or unlicensed music. Use assets you own or have permission to use. See `.gitignore`.
+Transcription runs locally after model download. Do not commit raw personal videos, credentials, model files, or unlicensed music. Use assets you own or have permission to use. See `.gitignore`.
 
 ## Contributing
 
