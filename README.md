@@ -12,7 +12,7 @@ Open-source, local-first video editing automation for content creators. The firs
 - **Optional visual shot-boundary detection** with PySceneDetect.
 - **Heuristic best-moment ranking** using scene-aligned 15–60 second windows and timestamped speech coverage.
 - **Local hook and story-structure drafts** generated from the ranked clip transcripts.
-- **Optional local visual scene descriptions** using a BLIP image-captioning model on one representative frame per scene.
+- **Optional multi-frame visual timelines** using BLIP captions across each scene plus a coarse frame-difference signal.
 - Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, hook suggestions, caption placeholder, and JSON edit manifest.
 
 Moment ranking uses duration fit, speech coverage, approximate speech density, and (when supplied) coverage of scenes with visual captions. Visual captions contribute only a small signal; they are not a measure of visual quality or story meaning. Hook drafts use simple transcript templates. Review and edit suggestions before publishing.
@@ -63,14 +63,14 @@ Detect visual shot boundaries and save a scene manifest:
 python -m autocreator input/raw/your-video.mp4 --detect-scenes
 ```
 
-Generate local visual descriptions from one midpoint frame per detected scene (install `vision` and `captioning` extras):
+Generate a multi-frame visual timeline per detected scene (install `vision` and `captioning` extras):
 
 ```bash
 pip install -e ".[vision,captioning]"
 python -m autocreator input/raw/your-video.mp4 --describe-scenes
 ```
 
-This writes `visual-descriptions.json`. Captions describe sampled still frames; they may miss motion, events between frames, and broader story context. To include those captions in moment ranking, run both options together: `--find-moments --describe-scenes`.
+This writes `visual-descriptions.json` with several frame captions per scene and a normalized frame-difference score between sampled frames. Increase or decrease the number of samples with `--visual-samples-per-scene 5`. Frame differences are only a coarse change proxy, not action recognition. To include the visual timeline in moment ranking, run both options together: `--find-moments --describe-scenes`.
 
 Run transcription and shot detection, then rank short-form clip candidates:
 
