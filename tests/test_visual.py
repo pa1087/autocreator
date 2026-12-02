@@ -1,30 +1,43 @@
 import json
 
-from autocreator.visual import build_visual_descriptions, describe_scenes
+from autocreator.visual import (
+    build_scene_timeline,
+    describe_scenes,
+    scene_sample_times,
+)
 
 
-def test_build_visual_descriptions_samples_scene_midpoints() -> None:
+def test_scene_sample_times_are_evenly_spaced_inside_scene() -> None:
+    assert scene_sample_times(0, 12, 3) == [3.0, 6.0, 9.0]
+    assert scene_sample_times(2, 8, 1) == [5.0]
+    assert scene_sample_times(4, 4, 3) == []
+
+
+def test_build_scene_timeline_collects_multiple_frame_descriptions() -> None:
     scenes = [
-        {"scene": 1, "start_seconds": 0.0, "end_seconds": 8.0},
-        {"scene": 2, "start_seconds": 8.0, "end_seconds": 14.0},
+        {"scene": 1, "start_seconds": 0.0, "end_seconds": 12.0},
     ]
     seen = []
 
-    def caption(timestamp: float) -> str:
+    def analyze(timestamp: float):
         seen.append(timestamp)
-        return f"Frame at {timestamp}"
+        return {
+            "description": f"Frame at {timestamp}",
+            "change_from_previous": 0.1 if timestamp > 3 else None,
+        }
 
-    result = build_visual_descriptions(scenes, caption)
+    result = build_scene_timeline(scenes, analyze, samples_per_scene=3)
 
-    assert seen == [4.0, 11.0]
-    assert result[0]["description"] == "Frame at 4.0"
-    assert result[1]["scene"] == 2
+    assert seen == [3.0, 6.0, 9.0]
+    assert len(result[0]["frames"]) == 3
+    assert "Frame at 6.0" in result[0]["description"]
+    assert result[0]["average_visual_change"] == 0.1
 
 
-def test_build_visual_descriptions_skips_invalid_scenes() -> None:
-    assert build_visual_descriptions(
+def test_build_scene_timeline_skips_invalid_scenes() -> None:
+    assert build_scene_timeline(
         [{"scene": 1, "start_seconds": 2, "end_seconds": 2}],
-        lambda _timestamp: "unused",
+        lambda _timestamp: {"description": "unused"},
     ) == []
 
 
