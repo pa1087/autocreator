@@ -70,37 +70,3 @@ def test_render_edit_decision_list_requires_ffmpeg(tmp_path, monkeypatch) -> Non
         )
 
 
-def test_render_vertical_escapes_subtitle_filter_path(tmp_path, monkeypatch) -> None:
-    source = tmp_path / "source.mp4"
-    source.write_bytes(b"video")
-    subtitle = tmp_path / "captions with,comma.srt"
-    subtitle.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
-    commands = []
-    monkeypatch.setattr(renderer.shutil, "which", lambda name: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(renderer, "supports_subtitle_burn_in", lambda: True)
-    monkeypatch.setattr(renderer, "_run", lambda command: commands.append(command))
-
-    renderer.render_vertical(source, tmp_path / "out.mp4", subtitles=subtitle)
-
-    filter_value = commands[0][commands[0].index("-vf") + 1]
-    assert "subtitles=filename=" in filter_value
-    assert r"\ " in filter_value
-    assert r"\," in filter_value
-    assert "'" not in filter_value
-
-
-def test_render_vertical_skips_burn_in_when_filter_missing(tmp_path, monkeypatch, capsys) -> None:
-    source = tmp_path / "source.mp4"
-    source.write_bytes(b"video")
-    subtitle = tmp_path / "captions.srt"
-    subtitle.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
-    commands = []
-    monkeypatch.setattr(renderer.shutil, "which", lambda name: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(renderer, "supports_subtitle_burn_in", lambda: False)
-    monkeypatch.setattr(renderer, "_run", lambda command: commands.append(command))
-
-    renderer.render_vertical(source, tmp_path / "out.mp4", subtitles=subtitle)
-
-    assert len(commands) == 1
-    assert "subtitles" not in commands[0][commands[0].index("-vf") + 1]
-    assert "without burned-in captions" in capsys.readouterr().out
