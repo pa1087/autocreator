@@ -12,6 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+ai = ["faster-whisper>=1.1.0"]
 
 [tool.setuptools.packages.find]
 include = ["autocreator*"]
