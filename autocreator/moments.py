@@ -16,8 +16,9 @@ def rank_moments(
     min_seconds: float = 15.0,
     max_seconds: float = 60.0,
     limit: int = 10,
+    visual_scenes: Sequence[Mapping[str, object]] | None = None,
 ) -> list[dict[str, object]]:
-    """Build scene-aligned windows and rank them by duration and speech signals."""
+    """Rank scene-aligned windows using duration, speech, and optional frame captions."""
     if min_seconds <= 0 or max_seconds < min_seconds:
         raise ValueError("Require 0 < min_seconds <= max_seconds.")
     if limit < 1:
@@ -32,6 +33,10 @@ def rank_moments(
         if end > start and text:
             speech.append({"start": start, "end": end, "text": text})
 
+    visual_by_scene = {
+        int(item.get("scene", index + 1)): str(item.get("description", "")).strip()
+        for index, item in enumerate(visual_scenes or [])
+    }
     candidates: list[dict[str, object]] = []
     seen: set[tuple[float, float]] = set()
     for first in range(len(ordered)):
@@ -61,10 +66,14 @@ def rank_moments(
             words_per_minute = word_count / duration * 60.0
             duration_score = max(0.0, 1.0 - abs(duration - 30.0) / 30.0)
             density_score = min(1.0, words_per_minute / 150.0)
+            scene_ids = [int(ordered[pos].get("scene", pos + 1)) for pos in range(first, last + 1)]
+            visual_descriptions = [visual_by_scene[item] for item in scene_ids if visual_by_scene.get(item)]
+            visual_coverage = len(visual_descriptions) / len(scene_ids) if scene_ids else 0.0
             score = round(100.0 * (
-                0.45 * duration_score
-                + 0.40 * speech_coverage
+                0.40 * duration_score
+                + 0.35 * speech_coverage
                 + 0.15 * density_score
+                + 0.10 * visual_coverage
             ), 2)
             candidates.append({
                 "start_seconds": round(start, 3),
@@ -74,9 +83,11 @@ def rank_moments(
                 "speech_coverage": round(speech_coverage, 3),
                 "words_per_minute": round(words_per_minute, 1),
                 "transcript": " ".join(item["text"] for item in overlapping),
+                "visual_coverage": round(visual_coverage, 3),
+                "visual_descriptions": visual_descriptions,
                 "scene_start": int(ordered[first].get("scene", first + 1)),
                 "scene_end": int(ordered[last].get("scene", last + 1)),
-                "scoring": "duration_fit_45%, speech_coverage_40%, speech_density_15%",
+                "scoring": "duration_fit_40%, speech_coverage_35%, speech_density_15%, visual_caption_coverage_10%",
             })
 
     return sorted(
@@ -93,16 +104,22 @@ def find_moments(
     min_seconds: float = 15.0,
     max_seconds: float = 60.0,
     limit: int = 10,
+    visual_path: str | Path | None = None,
 ) -> Path:
     """Read manifests, rank scene-aligned moments, and write best-moments.json."""
     scenes_payload = json.loads(Path(scenes_path).read_text(encoding="utf-8"))
     transcript_payload = json.loads(Path(transcript_path).read_text(encoding="utf-8"))
+    visual_scenes = []
+    if visual_path is not None:
+        visual_payload = json.loads(Path(visual_path).read_text(encoding="utf-8"))
+        visual_scenes = visual_payload.get("scenes", [])
     ranked = rank_moments(
         scenes_payload.get("scenes", []),
         transcript_payload.get("segments", []),
         min_seconds=min_seconds,
         max_seconds=max_seconds,
         limit=limit,
+        visual_scenes=visual_scenes,
     )
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
@@ -110,6 +127,7 @@ def find_moments(
     payload = {
         "method": "scene-aligned heuristic ranking",
         "semantic_ai_understanding": False,
+        "visual_captions_included": visual_path is not None,
         "candidate_count": len(ranked),
         "min_seconds": min_seconds,
         "max_seconds": max_seconds,
