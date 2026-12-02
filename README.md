@@ -6,7 +6,7 @@ Open-source, local-first video editing automation for content creators. The firs
 
 - Probe and validate a source video with FFprobe.
 - Render a vertical 9:16 MP4 using FFmpeg.
-- Optionally burn in an SRT subtitle file.
+- Burn synchronized SRT captions into the video using local Pillow image overlays (does not require FFmpeg libass).
 - Optionally add creator-owned or properly licensed background music.
 - **Optional local speech-to-text** with faster-whisper (Whisper models).
 - **Optional visual shot-boundary detection** with PySceneDetect.
@@ -148,7 +148,7 @@ pip install -e ".[ai,vision,ui]"
 streamlit run app.py
 ```
 
-Open the local address printed by Streamlit, upload a source video, choose the clip count and target duration, then create and preview the first-pass Reel. Processing runs locally; the app does not upload your video to a hosted editing service. Optional visual descriptions and action estimates require the `captioning` and `action` extras respectively. The interface is experimental and currently keeps the finished result only for the current app session; download it before closing or rerunning the app.
+Open the local address printed by Streamlit, upload a source video, choose the clip count and target duration, then create and preview the first-pass Reel. Processing runs locally; the app does not upload your video to a hosted editing service. Optional visual descriptions and action estimates require the `captioning` and `action` extras respectively. The interface supports an optional opening title displayed for the first three seconds. Captions are rendered locally with Pillow overlays and remapped to the selected clip timeline. The interface is experimental and currently keeps the finished result only for the current app session; download it before closing or rerunning the app.
 
 ## Docker
 
