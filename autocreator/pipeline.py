@@ -175,12 +175,16 @@ def main() -> int:
         print(f"Edit decision list: {edit_decision_path}")
 
     subtitles = args.subtitles or generated_srt
-    video_path = render_vertical(
-        args.source,
-        output_dir / "final-video.mp4",
-        subtitles=subtitles,
-        music=args.music,
-    )
+    if args.auto_edit:
+        video_path = render_edit_decision_list(
+            args.source, edit_decision_path, output_dir / "final-video.mp4",
+            subtitles=subtitles, music=args.music,
+        )
+    else:
+        video_path = render_vertical(
+            args.source, output_dir / "final-video.mp4",
+            subtitles=subtitles, music=args.music,
+        )
     (output_dir / "caption.txt").write_text(args.caption + "\n", encoding="utf-8")
     plan = {
         "source": metadata,
