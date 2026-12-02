@@ -15,7 +15,7 @@ Open-source, local-first video editing automation for content creators. The firs
 - **Optional local visual scene descriptions** using a BLIP image-captioning model on one representative frame per scene.
 - Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, hook suggestions, caption placeholder, and JSON edit manifest.
 
-Moment ranking uses duration fit, speech coverage, and approximate speech density. Hook drafts use simple transcript templates; they do not use a language model or analyze video meaning. Review and edit suggestions before publishing.
+Moment ranking uses duration fit, speech coverage, approximate speech density, and (when supplied) coverage of scenes with visual captions. Visual captions contribute only a small signal; they are not a measure of visual quality or story meaning. Hook drafts use simple transcript templates. Review and edit suggestions before publishing.
 
 ## Requirements
 
@@ -70,7 +70,7 @@ pip install -e ".[vision,captioning]"
 python -m autocreator input/raw/your-video.mp4 --describe-scenes
 ```
 
-This writes `visual-descriptions.json`. Captions describe sampled still frames; they may miss motion, events between frames, and broader story context.
+This writes `visual-descriptions.json`. Captions describe sampled still frames; they may miss motion, events between frames, and broader story context. To include those captions in moment ranking, run both options together: `--find-moments --describe-scenes`.
 
 Run transcription and shot detection, then rank short-form clip candidates:
 
@@ -99,7 +99,7 @@ Outputs are written to `output/`:
 - `final-video.mp4`
 - `transcript.txt`, `captions.srt`, and `transcript.json` (when transcription is used)
 - `scenes.json` (when scene detection is used)
-- `best-moments.json` and `hook-suggestions.json` (when `--find-moments` is used)
+- `best-moments.json` and `hook-suggestions.json` (when `--find-moments` is used; visual caption signals are included when combined with `--describe-scenes`)
 - `visual-descriptions.json` (when `--describe-scenes` is used)
 - `caption.txt`
 - `edit-plan.json`
