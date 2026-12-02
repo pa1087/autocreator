@@ -110,6 +110,20 @@ def main() -> int:
         scenes_path = detect_scenes(
             args.source, output_dir, threshold=args.scene_threshold
         )
+        # PySceneDetect can return no scenes for very short or unusual inputs.
+        # Preserve the source as one candidate scene rather than producing an
+        # empty edit plan that fails later during rendering.
+        scene_payload = json.loads(scenes_path.read_text(encoding="utf-8"))
+        if not scene_payload.get("scenes") and metadata["duration"] > 0:
+            scene_payload["scenes"] = [{
+                "scene": 1,
+                "start_seconds": 0.0,
+                "end_seconds": round(float(metadata["duration"]), 3),
+                "duration_seconds": round(float(metadata["duration"]), 3),
+            }]
+            scene_payload["scene_count"] = 1
+            scene_payload["fallback"] = "entire source video; scene detector returned no boundaries"
+            scenes_path.write_text(json.dumps(scene_payload, indent=2) + "\\n", encoding="utf-8")
         print(f"Scene boundaries: {scenes_path}")
 
     visual_path = None
