@@ -10,8 +10,13 @@ def test_render_edit_decision_list_cuts_concatenates_and_formats(tmp_path, monke
     source = tmp_path / "source.mp4"
     source.write_bytes(b"video")
     commands = []
+    concat_contents = []
     monkeypatch.setattr(renderer.shutil, "which", lambda name: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(renderer, "_run", lambda command: commands.append(command))
+    def capture_command(command):
+        commands.append(command)
+        if "-f" in command and command[command.index("-f") + 1] == "concat":
+            concat_contents.append(Path(command[command.index("-i") + 1]).read_text(encoding="utf-8"))
+    monkeypatch.setattr(renderer, "_run", capture_command)
     monkeypatch.setattr(
         renderer, "render_vertical",
         lambda source, destination, subtitles=None, music=None: Path(destination),
@@ -31,6 +36,10 @@ def test_render_edit_decision_list_cuts_concatenates_and_formats(tmp_path, monke
     assert "-t" in commands[0] and "7.000" in commands[0]
     assert "-t" in commands[1] and "7.500" in commands[1]
     assert commands[2][commands[2].index("-f") + 1] == "concat"
+    assert len(concat_contents) == 1
+    assert concat_contents[0].count("\\n") == 0
+    assert concat_contents[0].count("\n") == 2
+    assert concat_contents[0].endswith("\n")
 
 
 def test_render_edit_decision_list_rejects_empty_or_invalid_edl(tmp_path, monkeypatch) -> None:
