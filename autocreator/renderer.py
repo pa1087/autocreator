@@ -16,8 +16,8 @@ class RenderError(RuntimeError):
 
 
 _TIMESTAMP = re.compile(
-    r"(?P<start>\\d{2}:\\d{2}:\\d{2}[,.]\\d{3})\\s*-->\\s*"
-    r"(?P<end>\\d{2}:\\d{2}:\\d{2}[,.]\\d{3})"
+    r"(?P<start>\d{2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*"
+    r"(?P<end>\d{2}:\d{2}:\d{2}[,.]\d{3})"
 )
 
 
@@ -37,7 +37,7 @@ def _seconds(timestamp: str) -> float:
 def read_srt(path: str | Path) -> list[dict[str, object]]:
     """Parse SubRip captions into start/end/text records."""
     content = Path(path).read_text(encoding="utf-8-sig")
-    blocks = re.split(r"\\n\\s*\\n", content.strip()) if content.strip() else []
+    blocks = re.split(r"\n\s*\n", content.strip()) if content.strip() else []
     captions = []
     for block in blocks:
         lines = block.strip().splitlines()
@@ -235,11 +235,11 @@ def remap_srt_for_edit(
         return f"{hours:02}:{minutes:02}:{seconds:02},{ms:03}"
 
     blocks = [
-        f"{index}\\n{stamp(float(item['start']))} --> {stamp(float(item['end']))}\\n{item['text']}"
+        f"{index}\n{stamp(float(item['start']))} --> {stamp(float(item['end']))}\n{item['text']}"
         for index, item in enumerate(mapped, 1)
     ]
     target = Path(destination)
-    target.write_text("\\n\\n".join(blocks) + ("\\n" if blocks else ""), encoding="utf-8")
+    target.write_text("\n\n".join(blocks) + ("\n" if blocks else ""), encoding="utf-8")
     return target
 
 
@@ -288,7 +288,7 @@ def render_edit_decision_list(
             ])
             segment_paths.append(segment_path)
         concat_file = temp_path / "concat.txt"
-        concat_file.write_text("".join(f"file '{p.as_posix()}'\\n" for p in segment_paths), encoding="utf-8")
+        concat_file.write_text("".join(f"file '{p.as_posix()}'\n" for p in segment_paths), encoding="utf-8")
         joined_path = temp_path / "joined.mp4"
         _run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file), "-c", "copy", str(joined_path)])
         mapped_srt = None
