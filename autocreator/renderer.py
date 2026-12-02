@@ -22,6 +22,25 @@ def _run(command: list[str]) -> None:
         raise RenderError(f"FFmpeg failed: {detail}") from exc
 
 
+def supports_subtitle_burn_in() -> bool:
+    """Return whether the installed FFmpeg build exposes the subtitles filter."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return False
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-hide_banner", "-filters"],
+            check=False, capture_output=True, text=True,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0 and any(
+        len(line.split()) > 1 and line.split()[1] == "subtitles"
+        for line in result.stdout.splitlines()
+        if line.strip() and not line.lstrip().startswith("--")
+    )
+
+
 def render_vertical(
     source: str | Path,
     destination: str | Path,
@@ -38,16 +57,21 @@ def render_vertical(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     filters = ["scale=1080:1920:force_original_aspect_ratio=increase", "crop=1080:1920"]
+    subtitles_available = supports_subtitle_burn_in()
     if subtitles:
         subtitle_path = Path(subtitles)
         if not subtitle_path.is_file():
             raise FileNotFoundError(f"Subtitle file not found: {subtitle_path}")
-        # Escape the filename for FFmpeg's filter-option parser. subprocess
-        # passes argv directly, so shell quoting is neither needed nor useful.
-        escaped = str(subtitle_path.resolve()).replace("\\", "\\\\")
-        for character in (":", "'", ",", "[", "]", " "):
-            escaped = escaped.replace(character, "\\" + character)
-        filters.append(f"subtitles=filename={escaped}")
+        if subtitles_available:
+            escaped = str(subtitle_path.resolve()).replace("\\", "\\\\")
+            for character in (":", "'", ",", "[", "]", " "):
+                escaped = escaped.replace(character, "\\" + character)
+            filters.append(f"subtitles=filename={escaped}")
+        else:
+            print(
+                "WARNING: This FFmpeg build has no subtitles filter; "
+                f"the video will render without burned-in captions. SRT saved at: {subtitle_path}"
+            )
 
     command = [ffmpeg, "-y", "-i", str(source_path)]
     if music:
