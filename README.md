@@ -14,6 +14,7 @@ Open-source, local-first video editing automation for content creators. The firs
 - **Local hook and story-structure drafts** generated from the ranked clip transcripts.
 - **Optional multi-frame visual timelines** using BLIP captions across each scene plus a coarse frame-difference signal.\n- **Heuristic visual activity intervals** that flag large changes between sampled frames for human review.
 - **Optional local semantic frame event tagging** with CLIP zero-shot image classification.
+- **Optional temporal action recognition** with TorchVision R3D-18, classifying short sampled video clips.
 - Export transcript text, timestamped SRT and JSON segments, scene manifest, ranked moment candidates, hook suggestions, caption placeholder, and JSON edit manifest.
 
 Moment ranking uses duration fit, speech coverage, approximate speech density, and (when supplied) coverage of scenes with visual captions. Visual captions contribute only a small signal; they are not a measure of visual quality or story meaning. Hook drafts use simple transcript templates. Review and edit suggestions before publishing.
@@ -37,7 +38,8 @@ On Windows, activate with `.venv\\Scripts\\activate`.
 
 - `ai` installs faster-whisper. The first transcription run downloads the selected model; model files are cached locally. Transcription runs on CPU with int8 quantization by default. No audio is sent to a hosted transcription API.
 - `vision` installs PySceneDetect and OpenCV for visual shot-boundary detection and frame sampling.
-- `captioning` installs Transformers, PyTorch, and Pillow for local BLIP image captioning and CLIP-based semantic frame tagging. The model is downloaded and cached on first use; inference runs on CPU by default.
+- `captioning` installs Transformers, PyTorch, and Pillow for local BLIP image captioning and CLIP-based semantic frame tagging.
+- `action` installs PyTorch and TorchVision for local R3D-18 video action classification. The first run downloads pretrained Kinetics-400 weights. The model is downloaded and cached on first use; inference runs on CPU by default.
 
 ## Run
 
@@ -83,6 +85,16 @@ python -m autocreator input/raw/your-video.mp4 --recognize-events
 
 This writes `semantic-events.json` with per-frame candidate labels and scene-level aggregates. CLIP compares each sampled still image with the supplied candidate labels. Customize labels with `--event-labels "a person singing" "a person dancing" "a person speaking to camera"`; choose a different compatible model with `--event-model`. The default model is downloaded and cached on first use; inference runs locally on CPU. Scores are relative to the candidate labels, not calibrated probabilities. This is semantic tagging of still frames, **not temporal action recognition**: it cannot reliably infer motion, sequence, intent, or what happened between sampled frames.
 
+
+Run temporal action recognition on short video clips (install `vision` and `action` extras):
+
+```bash
+pip install -e ".[vision,action]"
+python -m autocreator input/raw/your-video.mp4 --recognize-actions
+```
+
+This writes `recognized-actions.json` with timestamped clip predictions and scene-level summaries. The default samples one 1-second clip per scene. Increase temporal coverage with `--action-clips-per-scene 3` or adjust the clip duration with `--action-clip-seconds 1.5`. AutoCreator uses TorchVision R3D-18 pretrained on Kinetics-400; the model weights are downloaded and cached on first use and inference runs on CPU. Predictions classify short frame sequences, but can be wrong and are limited by the model's training label set. They are not proof an action occurred; review results before using them to select or publish clips.
+
 Run transcription and shot detection, then rank short-form clip candidates:
 
 ```bash
@@ -113,6 +125,7 @@ Outputs are written to `output/`:
 - `best-moments.json` and `hook-suggestions.json` (when `--find-moments` is used; visual caption signals are included when combined with `--describe-scenes`)
 - `visual-descriptions.json` and `visual-activity.json` (when `--describe-scenes` is used)
 - `semantic-events.json` (when `--recognize-events` is used)
+- `recognized-actions.json` (when `--recognize-actions` is used)
 - `caption.txt`
 - `edit-plan.json`
 
