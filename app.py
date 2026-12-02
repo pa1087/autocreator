@@ -112,6 +112,6 @@ else:
     )
     st.warning(
         "This is an experimental first-pass editor. Moment selection is heuristic, "
-        and captions are burned into the exported video and synchronized to selected clips; "
+        "and captions are burned into the exported video and synchronized to selected clips; "
         "review the result before publishing."
     )
