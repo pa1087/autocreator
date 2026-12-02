@@ -24,14 +24,14 @@ with st.sidebar:
     st.header("Edit settings")
     model = st.selectbox("Speech recognition model", ["tiny", "base", "small", "medium", "large-v3"], index=1)
     clip_count = st.slider("Maximum selected clips", min_value=1, max_value=8, value=3)
-    opening_title = st.text_input("Opening title (optional)", placeholder="A short hook for the first 3 seconds")
+    opening_title = st.text_input("Opening hook (first 5 seconds)", placeholder="Wait until you see this…")
     target_duration = st.slider("Target Reel duration (seconds)", min_value=15, max_value=180, value=90, step=5)
     use_visual = st.checkbox("Add local scene descriptions (slower)", value=False)
     use_actions = st.checkbox("Add local action estimates (slower)", value=False)
 
 uploaded = st.file_uploader("Upload a source video", type=["mp4", "mov", "m4v", "mkv", "webm"])
-music = st.file_uploader("Optional background music (replaces original audio)", type=["mp3", "wav", "m4a", "aac"])
-st.caption("Use videos and music you own or are licensed to use. Very large videos need sufficient disk space and memory.")
+music = st.file_uploader("Optional background music (mixed softly under your voice)", type=["mp3", "wav", "m4a", "aac"])
+st.caption("Voice audio is cleaned up and normalized automatically. Captions use short phrases near the lower part of the frame. Use music you own or are licensed to use.")
 
 if uploaded is not None:
     st.write(f"**Selected:** {uploaded.name} · {uploaded.size / (1024 * 1024):.1f} MB")
