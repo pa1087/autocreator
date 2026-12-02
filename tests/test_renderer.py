@@ -68,3 +68,21 @@ def test_render_edit_decision_list_requires_ffmpeg(tmp_path, monkeypatch) -> Non
             {"clips": [{"source_start_seconds": 0, "source_end_seconds": 5}]},
             tmp_path / "out.mp4",
         )
+
+
+def test_render_vertical_escapes_subtitle_filter_path(tmp_path, monkeypatch) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    subtitle = tmp_path / "captions with,comma.srt"
+    subtitle.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
+    commands = []
+    monkeypatch.setattr(renderer.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(renderer, "_run", lambda command: commands.append(command))
+
+    renderer.render_vertical(source, tmp_path / "out.mp4", subtitles=subtitle)
+
+    filter_value = commands[0][commands[0].index("-vf") + 1]
+    assert "subtitles=filename=" in filter_value
+    assert r"\ " in filter_value
+    assert r"\," in filter_value
+    assert "'" not in filter_value
