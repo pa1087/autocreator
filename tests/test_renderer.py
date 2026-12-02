@@ -19,7 +19,7 @@ def test_render_edit_decision_list_cuts_concatenates_and_formats(tmp_path, monke
     monkeypatch.setattr(renderer, "_run", capture_command)
     monkeypatch.setattr(
         renderer, "render_vertical",
-        lambda source, destination, subtitles=None, music=None: Path(destination),
+        lambda source, destination, subtitles=None, music=None, title=None: Path(destination),
     )
 
     output = render_edit_decision_list(
