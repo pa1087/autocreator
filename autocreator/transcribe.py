@@ -5,6 +5,7 @@ The model is downloaded on first use and runs locally; no audio is sent to a hos
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Iterable
 
@@ -27,20 +28,26 @@ def write_transcription(segments: Iterable[object], output_dir: str | Path) -> t
     destination.mkdir(parents=True, exist_ok=True)
     text_path = destination / "transcript.txt"
     srt_path = destination / "captions.srt"
+    json_path = destination / "transcript.json"
 
     text_lines: list[str] = []
     srt_blocks: list[str] = []
+    json_segments: list[dict[str, object]] = []
     for index, segment in enumerate(segments, start=1):
         text = str(getattr(segment, "text", "")).strip()
         if not text:
             continue
         text_lines.append(text)
-        start = format_timestamp(float(getattr(segment, "start", 0.0)))
-        end = format_timestamp(float(getattr(segment, "end", 0.0)))
+        start_seconds = float(getattr(segment, "start", 0.0))
+        end_seconds = float(getattr(segment, "end", 0.0))
+        json_segments.append({"start": start_seconds, "end": end_seconds, "text": text})
+        start = format_timestamp(start_seconds)
+        end = format_timestamp(end_seconds)
         srt_blocks.append(f"{index}\n{start} --> {end}\n{text}")
 
     text_path.write_text("\n".join(text_lines) + ("\n" if text_lines else ""), encoding="utf-8")
     srt_path.write_text("\n\n".join(srt_blocks) + ("\n" if srt_blocks else ""), encoding="utf-8")
+    json_path.write_text(json.dumps({"segments": json_segments}, indent=2) + "\n", encoding="utf-8")
     return text_path, srt_path
 
 
