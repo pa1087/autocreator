@@ -165,7 +165,7 @@ def main() -> int:
         print(f"Hook suggestions: {hooks_path}")
 
     edit_decision_path = None
-    if args.create_edit_plan:
+    if args.create_edit_plan or args.auto_edit:
         edit_decision_path = create_edit_decision_list(
             moments_path, output_dir,
             actions_path=recognized_actions_path,
@@ -196,7 +196,7 @@ def main() -> int:
             "background_music_added": bool(args.music),
             "automatic_transcription": bool(run_transcription),
             "visual_scene_detection": bool(run_scene_detection),
-            "best_moment_ranking": bool(args.find_moments or args.create_edit_plan),
+            "best_moment_ranking": bool(args.find_moments or args.create_edit_plan or args.auto_edit),
             "reviewable_edit_decision_list": bool(edit_decision_path),
             "automatic_clip_rendering": bool(args.auto_edit),
             "visual_signals_in_moment_ranking": bool(args.find_moments and args.describe_scenes),
@@ -208,7 +208,7 @@ def main() -> int:
             "heuristic_visual_activity_detection": bool(args.describe_scenes),
             "local_image_captioning": bool(args.describe_scenes),
             "ai_hook_generation": False,
-            "local_hook_suggestions": bool(args.find_moments),
+            "local_hook_suggestions": bool(args.find_moments or args.create_edit_plan or args.auto_edit),
         },
     }
     (output_dir / "edit-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
