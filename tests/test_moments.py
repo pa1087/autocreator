@@ -100,3 +100,11 @@ def test_find_moments_can_include_visual_manifest(tmp_path) -> None:
 
     assert payload["visual_captions_included"] is True
     assert payload["moments"][0]["visual_coverage"] == 1.0
+
+
+def test_short_video_still_produces_a_ranked_moment() -> None:
+    scenes = [{"scene": 1, "start_seconds": 0.0, "end_seconds": 8.0}]
+    ranked = rank_moments(scenes, [{"start": 1.0, "end": 6.0, "text": "A short test"}])
+    assert len(ranked) == 1
+    assert ranked[0]["start_seconds"] == 0.0
+    assert ranked[0]["end_seconds"] == 8.0
