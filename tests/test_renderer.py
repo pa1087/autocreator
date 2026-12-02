@@ -1,0 +1,61 @@
+from pathlib import Path
+
+import pytest
+
+from autocreator import renderer
+from autocreator.renderer import RenderError, render_edit_decision_list
+
+
+def test_render_edit_decision_list_cuts_concatenates_and_formats(tmp_path, monkeypatch) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    commands = []
+    monkeypatch.setattr(renderer.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(renderer, "_run", lambda command: commands.append(command))
+    monkeypatch.setattr(
+        renderer, "render_vertical",
+        lambda source, destination, subtitles=None, music=None: Path(destination),
+    )
+
+    output = render_edit_decision_list(
+        source,
+        {"clips": [
+            {"source_start_seconds": 5, "source_end_seconds": 12},
+            {"source_start_seconds": 20, "source_end_seconds": 27.5},
+        ]},
+        tmp_path / "reel.mp4",
+    )
+
+    assert output == tmp_path / "reel.mp4"
+    assert len(commands) == 3  # two source cuts and one concat operation
+    assert "-t" in commands[0] and "7.000" in commands[0]
+    assert "-t" in commands[1] and "7.500" in commands[1]
+    assert commands[2][commands[2].index("-f") + 1] == "concat"
+
+
+def test_render_edit_decision_list_rejects_empty_or_invalid_edl(tmp_path, monkeypatch) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    monkeypatch.setattr(renderer.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+
+    with pytest.raises(RenderError, match="no clips"):
+        render_edit_decision_list(source, {"clips": []}, tmp_path / "out.mp4")
+    with pytest.raises(RenderError, match="Invalid source range"):
+        render_edit_decision_list(
+            source,
+            {"clips": [{"source_start_seconds": 10, "source_end_seconds": 2}]},
+            tmp_path / "out.mp4",
+        )
+
+
+def test_render_edit_decision_list_requires_ffmpeg(tmp_path, monkeypatch) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    monkeypatch.setattr(renderer.shutil, "which", lambda name: None)
+
+    with pytest.raises(RenderError, match="ffmpeg was not found"):
+        render_edit_decision_list(
+            source,
+            {"clips": [{"source_start_seconds": 0, "source_end_seconds": 5}]},
+            tmp_path / "out.mp4",
+        )
