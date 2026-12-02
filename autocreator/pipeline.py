@@ -120,7 +120,7 @@ def main() -> int:
             "event_count": len(activity_events),
             "events": activity_events,
             "limitations": "A high visual-change score does not identify the action or its cause; camera movement, cuts, lighting, and object movement can all contribute.",
-        }, indent=2) + "\\n", encoding="utf-8")
+        }, indent=2) + "\n", encoding="utf-8")
         print(f"Visual activity intervals: {activity_path}")
 
     semantic_events_path = None
