@@ -103,6 +103,14 @@ python -m autocreator input/raw/your-video.mp4 --find-moments
 
 This creates `transcript.json`, `scenes.json`, `best-moments.json`, and `hook-suggestions.json` in addition to the rendered Reel. The `--find-moments` option automatically runs local Whisper transcription, PySceneDetect, and transcript-based hook/story draft generation.
 
+Create a human-reviewable edit decision list from the same analysis:
+
+```bash
+python -m autocreator input/raw/your-video.mp4 --create-edit-plan
+```
+
+This also writes `edit-decision-list.json`, selecting up to three high-ranked, non-overlapping source ranges within a 90-second target. Tune the selection with `--edit-plan-clips 4` and `--edit-plan-duration 75`. Add `--recognize-actions` to attach optional R3D-18 action estimates to overlapping scenes (install the `action` extra). The list preserves source timestamps and rationales for review; **it does not cut or render those selected clips yet**. Moment scores and action labels are estimates, so review the proposed ranges before publishing.
+
 You can also run transcription and shot detection without ranking:
 
 ```bash
