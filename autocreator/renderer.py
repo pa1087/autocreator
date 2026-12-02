@@ -63,7 +63,7 @@ def _write_caption_image(text: str, destination: Path) -> None:
             'Burned-in captions require Pillow. Install it with: pip install -e ".[ai]"'
         ) from exc
 
-    canvas = Image.new("RGBA", (1080, 240), (0, 0, 0, 0))
+    canvas = Image.new("RGBA", (1080, 180), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     font = None
     for candidate in (
@@ -72,7 +72,7 @@ def _write_caption_image(text: str, destination: Path) -> None:
         "/Library/Fonts/Arial Bold.ttf",
     ):
         try:
-            font = ImageFont.truetype(candidate, 48)
+            font = ImageFont.truetype(candidate, 40)
             break
         except OSError:
             continue
@@ -95,7 +95,7 @@ def _write_caption_image(text: str, destination: Path) -> None:
     lines = lines[:2]
     line_heights = [draw.textbbox((0, 0), line, font=font, stroke_width=3)[3] for line in lines]
     total_height = sum(line_heights) + max(0, len(lines) - 1) * 12
-    y = (240 - total_height) // 2
+    y = (180 - total_height) // 2
     for line, height in zip(lines, line_heights):
         bounds = draw.textbbox((0, 0), line, font=font, stroke_width=4)
         width = bounds[2] - bounds[0]
@@ -105,6 +105,38 @@ def _write_caption_image(text: str, destination: Path) -> None:
         y += height + 12
     canvas.save(destination)
 
+
+
+def _has_audio(path: Path) -> bool:
+    probe = shutil.which("ffprobe")
+    if not probe:
+        return True
+    result = subprocess.run(
+        [probe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True,
+    )
+    return bool(result.stdout.strip())
+
+
+def _compact_captions(captions: list[dict[str, object]], max_words: int = 6) -> list[dict[str, object]]:
+    """Split long transcript captions into short, evenly timed reading chunks."""
+    compact: list[dict[str, object]] = []
+    for item in captions:
+        words = str(item["text"]).split()
+        start, end = float(item["start"]), float(item["end"])
+        if len(words) <= max_words:
+            compact.append(item)
+            continue
+        chunks = [words[i:i + max_words] for i in range(0, len(words), max_words)]
+        duration = max(0.1, end - start)
+        total_words = sum(len(chunk) for chunk in chunks)
+        offset = start
+        for index, chunk in enumerate(chunks):
+            chunk_duration = duration * len(chunk) / total_words
+            chunk_end = end if index == len(chunks) - 1 else offset + chunk_duration
+            compact.append({"start": offset, "end": chunk_end, "text": " ".join(chunk)})
+            offset = chunk_end
+    return compact
 
 def _render_with_overlays(
     source_path: Path,
@@ -117,6 +149,7 @@ def _render_with_overlays(
     if not ffmpeg:
         raise RenderError("ffmpeg was not found. Install FFmpeg and add it to PATH.")
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    has_audio = _has_audio(source_path)
 
     with tempfile.TemporaryDirectory(prefix="autocreator-captions-") as temp_dir:
         temp_path = Path(temp_dir)
@@ -132,6 +165,7 @@ def _render_with_overlays(
             title_path = temp_path / "title.png"
             _write_caption_image(title, title_path)
             overlays.append((title_path, 0.0, 5.0, "title"))
+        captions = _compact_captions(captions)
         for index, caption in enumerate(captions):
             image_path = temp_path / f"caption-{index:04d}.png"
             _write_caption_image(str(caption["text"]), image_path)
@@ -144,7 +178,7 @@ def _render_with_overlays(
         previous = "base"
         for index, (_image_path, start, end, _kind) in enumerate(overlays, start=1):
             output_label = f"v{index}"
-            y_position = "1580" if _kind == "caption" else "260"
+            y_position = "1660" if _kind == "caption" else "180"
             filters.append(
                 f"[{index}:v]format=rgba[ov{index}];"
                 f"[{previous}][ov{index}]overlay=(W-w)/2:{y_position}:"
@@ -153,11 +187,20 @@ def _render_with_overlays(
             previous = output_label
 
         filters.append(f"[{previous}]null[outv]")
+        if has_audio:
+            voice_chain = "highpass=f=80,lowpass=f=12000,afftdn=nf=-25,acompressor=threshold=-18dB:ratio=2.5:attack=20:release=250,loudnorm=I=-16:TP=-1.5:LRA=11"
+            filters.append(f"[0:a:0]{voice_chain}[voice]")
+            if music:
+                filters.append("[1:a:0]volume=0.12[musicbg];[voice][musicbg]amix=inputs=2:duration=first:dropout_transition=2[aout]")
+            else:
+                filters.append("[voice]anull[aout]")
         command.extend(["-filter_complex", ";".join(filters), "-map", "[outv]"])
-        if music:
-            command.extend(["-map", "1:a:0", "-shortest", "-c:a", "aac", "-b:a", "192k"])
+        if has_audio:
+            command.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"])
+        elif music:
+            command.extend(["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"])
         else:
-            command.extend(["-map", "0:a?", "-c:a", "aac"])
+            command.extend(["-an"])
         command.extend([
             "-c:v", "libx264", "-preset", "medium", "-crf", "20",
             "-pix_fmt", "yuv420p", "-shortest", "-movflags", "+faststart", str(output_path),
@@ -199,10 +242,17 @@ def render_vertical(
         "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
     ])
-    if music:
+    has_audio = _has_audio(source_path)
+    if has_audio:
+        voice_chain = "highpass=f=80,lowpass=f=12000,afftdn=nf=-25,acompressor=threshold=-18dB:ratio=2.5:attack=20:release=250,loudnorm=I=-16:TP=-1.5:LRA=11"
+        if music:
+            command.extend(["-filter_complex", f"[0:a:0]{voice_chain}[voice];[1:a:0]volume=0.12[musicbg];[voice][musicbg]amix=inputs=2:duration=first:dropout_transition=2[aout]", "-map", "0:v:0", "-map", "[aout]"])
+        else:
+            command.extend(["-map", "0:v:0", "-map", "0:a:0", "-af", voice_chain])
+    elif music:
         command.extend(["-map", "0:v:0", "-map", "1:a:0", "-shortest", "-c:a", "aac", "-b:a", "192k"])
     else:
-        command.extend(["-map", "0:v:0", "-map", "0:a?", "-c:a", "aac"])
+        command.extend(["-map", "0:v:0", "-an"])
     command.extend(["-movflags", "+faststart", str(output_path)])
     _run(command)
     return output_path
