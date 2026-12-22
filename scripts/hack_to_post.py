@@ -100,10 +100,10 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> tuple[str,
                 all_rows.append((offset + segment.start, offset + segment.end, text_value))
     lines = [f"[{start:07.2f}-{end:07.2f}] {text_value}"
              for start, end, text_value in all_rows]
-    transcript = "\\n".join(lines)
-    words = re.findall(r"[^\\W_]+", transcript, flags=re.UNICODE)
-    telugu_chars = len(re.findall(r"[\\u0c00-\\u0c7f]", transcript))
-    letter_chars = len(re.findall(r"[^\\W\\d_]", transcript, flags=re.UNICODE))
+    transcript = "\n".join(lines)
+    words = re.findall(r"[^\W_]+", transcript, flags=re.UNICODE)
+    telugu_chars = len(re.findall(r"[\u0c00-\u0c7f]", transcript))
+    letter_chars = len(re.findall(r"[^\W\d_]", transcript, flags=re.UNICODE))
     telugu_ratio = telugu_chars / max(1, letter_chars)
     unique_ratio = len(set(w.lower() for w in words)) / max(1, len(words))
     stats = {"language": language or "auto", "segments": len(all_rows), "words": len(words),
