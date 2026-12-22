@@ -19,7 +19,7 @@ permissions:
 jobs:
   generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -57,14 +57,14 @@ jobs:
             if curl -fsS http://localhost:11434/api/tags >/dev/null; then break; fi
             sleep 2
           done
-          ollama pull llama3.2:3b
+          ollama pull qwen2.5:3b
 
-      - name: Extract audio, transcribe, and draft post
+      - name: Extract audio, transcribe Telugu, and draft post
         env:
           REEL_URL: ${{ inputs.reel_url }}
           CREATOR: ${{ inputs.creator }}
         run: |
-          python scripts/hack_to_post.py "$REEL_URL" --creator "$CREATOR" --language auto --output output/hack-post
+          python scripts/hack_to_post.py "$REEL_URL" --creator "$CREATOR" --language te --model medium --ollama-model qwen2.5:3b --output output/hack-post
 
       - name: Upload transcript and draft
         if: always()
