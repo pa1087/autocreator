@@ -22,6 +22,12 @@ def ollama_generate(model: str, prompt: str, endpoint: str, images: list[str] | 
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
             result = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:2000]
+        raise RuntimeError(
+            f"Ollama request failed ({model}): HTTP {exc.code} {exc.reason}; "
+            f"response: {detail or '[empty response body]'}"
+        ) from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise RuntimeError(f"Ollama request failed ({model}): {exc}") from exc
     answer = result.get("response", "").strip()
@@ -61,7 +67,7 @@ def acquire_media(source: str, workdir: Path) -> tuple[Path, Path | None]:
     for i, second in enumerate(timestamps):
         target = frames_dir / f"frame_{i:02d}_{second:03d}s.jpg"
         run(["ffmpeg", "-y", "-ss", str(second), "-i", str(video), "-frames:v", "1",
-             "-vf", "scale='min(960,iw)':-2", "-q:v", "4", str(target)])
+             "-vf", "scale='min(640,iw)':-2", "-q:v", "7", str(target)])
         if target.exists() and target.stat().st_size:
             frames.append(target)
     return audio, frames
@@ -91,15 +97,41 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> tuple[str,
 def analyze_frames(frames: list[Path], model: str, endpoint: str) -> str:
     if not frames:
         return "No video frames available. Do not infer any on-screen actions."
-    images = [base64.b64encode(p.read_bytes()).decode("ascii") for p in frames]
-    prompt = """Analyze these sequential screenshots sampled from one mobile-app tutorial video.
-For each frame, report only clearly visible facts: app/screen identity if legible, selected controls,
-visible button/menu text exactly, and any action that is visually evident. Preserve frame order.
-Do not infer taps between frames, hidden screens, or text too small to read. Mark uncertain items
-[UNREADABLE]. If two frames conflict, describe the change without guessing why. Output concise
-timestamped observations based on the frame filenames/order. These notes will be cross-checked
-against the spoken transcript; they are not permission to invent missing steps."""
-    return ollama_generate(model, prompt, endpoint, images=images, timeout=900)
+
+    # Keep each Ollama request small: Qwen-VL can reject a large multi-image
+    # payload with HTTP 400 on modest hosted runners.
+    notes: list[str] = []
+    failures: list[str] = []
+    batch_size = 2
+    for offset in range(0, len(frames), batch_size):
+        batch = frames[offset:offset + batch_size]
+        images = [base64.b64encode(p.read_bytes()).decode("ascii") for p in batch]
+        frame_labels = ", ".join(p.name for p in batch)
+        prompt = f"""Analyze these sequential screenshots from one mobile-app tutorial.
+Frames in this request, in order: {frame_labels}
+
+For each frame, report only clearly visible facts: app/screen identity if legible,
+selected controls, visible button/menu text exactly, and any action visually evident.
+Do not infer taps between frames, hidden screens, or text too small to read.
+Mark uncertain items [UNREADABLE]. If two frames conflict, describe the change
+without guessing why. Keep observations concise and identify each frame by filename.
+These notes will be cross-checked against the spoken transcript; never invent steps."""
+        try:
+            notes.append(ollama_generate(model, prompt, endpoint, images=images, timeout=900))
+        except RuntimeError as exc:
+            message = str(exc).replace("\n", " ")[:1200]
+            failures.append(f"{frame_labels}: {message}")
+            print(f"WARNING: vision batch failed; continuing: {message}", file=sys.stderr)
+
+    if notes:
+        if failures:
+            notes.append("VISION LIMITATIONS (some frame batches failed):\n" + "\n".join(failures))
+        return "\n\n".join(notes)
+    return (
+        "Visual analysis unavailable: every Ollama vision batch failed. "
+        "Do not infer any on-screen actions.\n" + "\n".join(failures)
+    )
+
 
 def draft_post(transcript: str, visual_notes: str, model: str, endpoint: str, creator: str) -> str:
     prompt = f"""You are a meticulous technical editor. Create a useful English Instagram carousel
