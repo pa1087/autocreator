@@ -73,8 +73,12 @@ def acquire_media(source: str, workdir: Path) -> tuple[Path, list[Path]]:
 def transcribe(audio: Path, model_name: str, language: str | None) -> tuple[str, dict]:
     from faster_whisper import WhisperModel
     model = WhisperModel(model_name, device="auto", compute_type="int8")
-    segments, info = model.transcribe(str(audio), language=language, vad_filter=False,
-        beam_size=5, condition_on_previous_text=False, word_timestamps=False)
+    # VAD plus Whisper silence/repetition filters reduce music-driven hallucinations.
+    segments, info = model.transcribe(str(audio), language=language, vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250},
+        beam_size=5, best_of=5, patience=1.2, condition_on_previous_text=False,
+        compression_ratio_threshold=2.4, log_prob_threshold=-1.0,
+        no_speech_threshold=0.6, word_timestamps=False)
     rows = list(segments)
     lines = [f"[{s.start:07.2f}-{s.end:07.2f}] {s.text.strip()}" for s in rows if s.text.strip()]
     transcript = "\n".join(lines)
@@ -83,18 +87,25 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> tuple[str,
     letter_chars = len(re.findall(r"[^\W\d_]", transcript, flags=re.UNICODE))
     telugu_ratio = telugu_chars / max(1, letter_chars)
     unique_ratio = len(set(w.lower() for w in words)) / max(1, len(words))
-    if len(transcript) < 100 or len(rows) < 3 or len(words) < 20:
-        raise RuntimeError(f"Transcript too thin ({len(rows)} segments, {len(words)} words); refusing to draft.")
-    if language == "te" and telugu_ratio < 0.55:
-        raise RuntimeError(f"Transcript failed Telugu-script validation ({telugu_ratio:.0%}); refusing to draft.")
-    if unique_ratio < 0.30:
-        raise RuntimeError(f"Transcript appears excessively repetitive ({unique_ratio:.0%} unique words); refusing to draft.")
     stats = {"language": info.language, "language_probability": round(info.language_probability, 3),
         "segments": len(rows), "words": len(words), "characters": len(transcript),
         "telugu_script_ratio": round(telugu_ratio, 3), "unique_word_ratio": round(unique_ratio, 3),
-        "duration_seconds": round(rows[-1].end, 1)}
+        "duration_seconds": round(rows[-1].end, 1) if rows else 0}
     print("Transcription metrics:", json.dumps(stats))
     return transcript, stats
+
+def transcript_quality_error(stats: dict, requested_language: str | None) -> str | None:
+    """Return a fail-closed quality reason after diagnostics have been persisted."""
+    if stats["characters"] < 100 or stats["segments"] < 3 or stats["words"] < 20:
+        return (f"Transcript too thin ({stats['segments']} segments, "
+                f"{stats['words']} words); refusing to draft.")
+    if requested_language == "te" and stats["telugu_script_ratio"] < 0.55:
+        return (f"Transcript failed Telugu-script validation "
+                f"({stats['telugu_script_ratio']:.0%}); refusing to draft.")
+    if stats["unique_word_ratio"] < 0.30:
+        return (f"Transcript appears excessively repetitive "
+                f"({stats['unique_word_ratio']:.0%} unique words); refusing to draft.")
+    return None
 
 def validate_transcript(transcript: str, model: str, endpoint: str) -> dict:
     prompt = f"""You are validating speech recognition, not editing it.
@@ -181,9 +192,22 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     audio, frames = acquire_media(args.source, out / "work")
     transcript, stats = transcribe(audio, args.model, None if args.language == "auto" else args.language)
+    # Persist raw ASR output and metrics before any quality gate so failed runs are diagnosable.
     (out / "transcript.txt").write_text(transcript + "\n", encoding="utf-8")
-    verdict = validate_transcript(transcript, args.ollama_model, args.ollama_url)
-    (out / "transcript-validation.json").write_text(json.dumps(verdict, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out / "quality-report.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+    quality_error = transcript_quality_error(stats, args.language)
+    if quality_error:
+        raise RuntimeError(quality_error)
+    try:
+        verdict = validate_transcript(transcript, args.ollama_model, args.ollama_url)
+    except RuntimeError as error:
+        (out / "transcript-validation.json").write_text(
+            json.dumps({"passed": False, "error": str(error)}, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+        raise
+    (out / "transcript-validation.json").write_text(
+        json.dumps({"passed": True, **verdict}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
     visual = analyze_frames(frames, args.vision_model, args.ollama_url)
     (out / "visual-notes.txt").write_text(visual + "\n", encoding="utf-8")
     post = draft_post(transcript, verdict["literal_english_translation"], visual,
