@@ -1,47 +1,37 @@
-# English Tutorial-to-Post Pipeline
+# Reel-to-English Tutorial Pipeline
 
-This local workflow extracts only the audio from an authorized tutorial recording, transcribes the spoken explanation, and turns it into a detailed English Instagram post.
+This workflow builds a source-grounded English Instagram carousel draft from an authorized public Reel.
 
 ## What it does
 
-1. Accepts a local video/audio file or an accessible media URL.
-2. Extracts/downloads only the audio track (no video download for URL inputs).
-3. Converts audio to mono 16 kHz WAV with FFmpeg.
-4. Transcribes speech locally with faster-whisper and retains timestamps.
-5. Sends the transcript to a local Ollama model (default: llama3.2:3b).
-6. Produces transcript.txt and instagram-post.md.
-7. Preserves distinct points in source order, flags uncertain terms as [VERIFY], includes attribution and a coverage checklist.
-
-It does not publish to Instagram. Instagram may require login or block third-party audio extraction. If that happens, provide an audio file or a local video file you are authorized to process. Use only media you own or have permission to download/process. The output is an original paraphrase, not a copy of the creator's video/audio.
-
-## Setup
-
-    pip install faster-whisper yt-dlp
-    # Install FFmpeg and make sure it is on PATH.
-    ollama pull llama3.2:3b
+1. Downloads an accessible Reel video with yt-dlp. Instagram may require login or block access.
+2. Extracts mono 16 kHz audio with FFmpeg.
+3. Samples video frames across the clip and analyzes visible screen text/actions with Qwen2.5-VL.
+4. Transcribes Telugu speech with faster-whisper (default: large-v3-turbo).
+5. Combines timestamped speech and visual notes to draft five distinct English carousel slides.
+6. Saves transcript, visual notes, quality report, and draft as a GitHub Actions artifact.
 
 ## Run
 
-    python scripts/hack_to_post.py "/path/to/tutorial.mp4" --creator "Prasad Tech"
+Open **Actions → Generate English post from Instagram Reel → Run workflow**. Supply the Reel URL and creator attribution.
 
-Or use an accessible URL where audio extraction is permitted:
+The workflow caches Whisper and Ollama model data to reduce repeated setup/download time. First run can still be slow because it downloads models and performs CPU inference.
 
-    python scripts/hack_to_post.py "https://example.com/authorized-video" --creator "Prasad Tech"
+## Quality and safety
 
-For an audio file:
+- The transcript is checked for minimum length, segment count, repetition, and unexpected script output.
+- The language model is instructed to use only transcript and visible frame evidence; ambiguous items must be marked [VERIFY].
+- A successful workflow run means processing completed, not that the tutorial is accurate or ready to publish.
+- Review transcript, visual-notes, source-check section, UI labels, and every slide against the original Reel.
+- Sparse frame sampling can miss actions between screenshots. Audio cannot reveal purely visual steps the speaker does not describe.
+- Do not publish an incomplete or uncertain tutorial. This workflow does not publish to Instagram.
 
-    python scripts/hack_to_post.py "/path/to/tutorial-audio.mp3" --creator "Prasad Tech"
+## One-time Instagram publishing setup
 
-For another installed local model:
+Publishing is a separate, explicit step. It requires:
+- An eligible Instagram Professional (Business or Creator) account connected to a Facebook Page, with Meta's Instagram Content Publishing permissions.
+- A valid Meta access token and Instagram professional account ID stored as GitHub Actions secrets, never committed to the repository or pasted into chat.
+- A publicly reachable image URL for each media item. Meta must be able to fetch the media URL.
+- A human-reviewed final caption and creative.
 
-    python scripts/hack_to_post.py "/path/to/tutorial.mp4" --creator "Prasad Tech" --ollama-model qwen2.5:3b
-
-Outputs are written under output/hack-post/ by default. Raw media and generated files should not be committed to Git.
-
-## Quality gate before posting
-
-- Compare the transcript against the original audio, especially product names, menu labels, and numbers.
-- Check every numbered point and the coverage checklist against the source.
-- Verify the hack on the relevant iOS/Android/app version; audio cannot reveal purely visual steps the speaker never describes.
-- Keep attribution and do not reuse the creator's video, voice, screenshots, or branding without permission.
-- Publishing remains a manual, human-approved step.
+The current workflow deliberately stops at a draft. Do not enable unattended publishing until the first output has been reviewed and the publishing integration has been tested with explicit approval.
