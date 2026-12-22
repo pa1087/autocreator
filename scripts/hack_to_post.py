@@ -71,26 +71,46 @@ def acquire_media(source: str, workdir: Path) -> tuple[Path, list[Path]]:
     return audio, frames
 
 def transcribe(audio: Path, model_name: str, language: str | None) -> tuple[str, dict]:
+    """Transcribe short, independent audio windows to limit long-form Telugu drift."""
     from faster_whisper import WhisperModel
     model = WhisperModel(model_name, device="auto", compute_type="int8")
-    # VAD plus Whisper silence/repetition filters reduce music-driven hallucinations.
-    segments, info = model.transcribe(str(audio), language=language, vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250},
-        beam_size=5, best_of=5, patience=1.2, condition_on_previous_text=False,
-        compression_ratio_threshold=2.4, log_prob_threshold=-1.0,
-        no_speech_threshold=0.6, word_timestamps=False)
-    rows = list(segments)
-    lines = [f"[{s.start:07.2f}-{s.end:07.2f}] {s.text.strip()}" for s in rows if s.text.strip()]
-    transcript = "\n".join(lines)
-    words = re.findall(r"[^\W_]+", transcript, flags=re.UNICODE)
-    telugu_chars = len(re.findall(r"[\u0c00-\u0c7f]", transcript))
-    letter_chars = len(re.findall(r"[^\W\d_]", transcript, flags=re.UNICODE))
+    chunks_dir = audio.parent / "asr_chunks"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    # Fixed 18-second windows avoid a single decode drifting/repeating over a long Reel.
+    chunk_seconds = 18
+    duration = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(audio)], capture=True))
+    transcripts = []
+    all_rows = []
+    for index, offset in enumerate(range(0, max(1, int(duration) + 1), chunk_seconds)):
+        chunk = chunks_dir / f"chunk_{index:03d}.wav"
+        run(["ffmpeg", "-y", "-ss", str(offset), "-i", str(audio), "-t", str(chunk_seconds),
+             "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(chunk)])
+        if not chunk.exists() or chunk.stat().st_size < 2048:
+            continue
+        segments, info = model.transcribe(str(chunk), language=language, vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250},
+            beam_size=5, best_of=5, patience=1.2, condition_on_previous_text=False,
+            compression_ratio_threshold=2.4, log_prob_threshold=-1.0,
+            no_speech_threshold=0.6, word_timestamps=False, chunk_length=15)
+        rows = list(segments)
+        for segment in rows:
+            text_value = segment.text.strip()
+            if text_value:
+                all_rows.append((offset + segment.start, offset + segment.end, text_value))
+    lines = [f"[{start:07.2f}-{end:07.2f}] {text_value}"
+             for start, end, text_value in all_rows]
+    transcript = "\\n".join(lines)
+    words = re.findall(r"[^\\W_]+", transcript, flags=re.UNICODE)
+    telugu_chars = len(re.findall(r"[\\u0c00-\\u0c7f]", transcript))
+    letter_chars = len(re.findall(r"[^\\W\\d_]", transcript, flags=re.UNICODE))
     telugu_ratio = telugu_chars / max(1, letter_chars)
     unique_ratio = len(set(w.lower() for w in words)) / max(1, len(words))
-    stats = {"language": info.language, "language_probability": round(info.language_probability, 3),
-        "segments": len(rows), "words": len(words), "characters": len(transcript),
-        "telugu_script_ratio": round(telugu_ratio, 3), "unique_word_ratio": round(unique_ratio, 3),
-        "duration_seconds": round(rows[-1].end, 1) if rows else 0}
+    stats = {"language": language or "auto", "segments": len(all_rows), "words": len(words),
+        "characters": len(transcript), "telugu_script_ratio": round(telugu_ratio, 3),
+        "unique_word_ratio": round(unique_ratio, 3),
+        "duration_seconds": round(all_rows[-1][1], 1) if all_rows else 0,
+        "chunk_seconds": chunk_seconds, "chunks_with_speech": len({int(s // chunk_seconds) for s, _, _ in all_rows})}
     print("Transcription metrics:", json.dumps(stats))
     return transcript, stats
 
