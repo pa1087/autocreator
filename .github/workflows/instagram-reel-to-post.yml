@@ -39,7 +39,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg curl
+          sudo apt-get install -y ffmpeg curl tesseract-ocr
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -53,7 +53,7 @@ jobs:
           path: |
             ~/.cache/huggingface/hub
             ${{ runner.temp }}/ollama-models
-          key: ${{ runner.os }}-reel-models-large-v3-turbo-qwen25vl3b-qwen25-3b-v1
+          key: ${{ runner.os }}-reel-models-large-v3-qwen25vl3b-qwen25-3b-v2
           restore-keys: |
             ${{ runner.os }}-reel-models-
 
@@ -80,7 +80,7 @@ jobs:
           python scripts/hack_to_post.py "$REEL_URL" \
             --creator "$CREATOR" \
             --language te \
-            --model large-v3-turbo \
+            --model large-v3 \
             --vision-model qwen2.5vl:3b \
             --ollama-model qwen2.5:3b \
             --output output/hack-post
@@ -95,6 +95,7 @@ jobs:
             output/hack-post/visual-notes.txt
             output/hack-post/instagram-post.md
             output/hack-post/quality-report.json
+            output/hack-post/transcript-validation.json
             ollama.log
           if-no-files-found: warn
           retention-days: 7
