@@ -21,3 +21,32 @@ def test_write_transcription_creates_text_and_srt(tmp_path: Path) -> None:
         "1\n00:00:00,000 --> 00:00:01,250\nHello there.\n\n"
         "2\n00:00:01,500 --> 00:00:02,000\nWelcome!\n"
     )
+
+
+from scripts.hack_to_post import transcript_quality_error
+
+
+def test_repetitive_transcript_is_rejected_with_clear_reason() -> None:
+    stats = {
+        "characters": 300, "segments": 8, "words": 50,
+        "telugu_script_ratio": 0.95, "unique_word_ratio": 0.21,
+    }
+    reason = transcript_quality_error(stats, "te")
+    assert reason is not None
+    assert "21%" in reason
+
+
+def test_good_transcript_passes_quality_gate() -> None:
+    stats = {
+        "characters": 500, "segments": 12, "words": 90,
+        "telugu_script_ratio": 0.92, "unique_word_ratio": 0.58,
+    }
+    assert transcript_quality_error(stats, "te") is None
+
+
+def test_thin_transcript_is_rejected() -> None:
+    stats = {
+        "characters": 20, "segments": 1, "words": 4,
+        "telugu_script_ratio": 0.90, "unique_word_ratio": 0.75,
+    }
+    assert "too thin" in transcript_quality_error(stats, "te")
