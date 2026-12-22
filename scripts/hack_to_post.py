@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Build a source-grounded English Instagram tutorial draft from an authorized Reel.
 
-Downloads accessible video, samples frames, transcribes Telugu speech, analyzes visible
-screens with a local vision model, and drafts a human-reviewable carousel. Never publishes.
+Downloads accessible video, samples frames, transcribes Telugu speech, validates transcript
+coherence, OCRs visible UI text, analyzes frames independently, and drafts for human review.
+Never publishes.
 """
 from __future__ import annotations
 import argparse, base64, json, re, subprocess, sys, urllib.error, urllib.request
 from pathlib import Path
 
-def run(cmd: list[str]) -> None:
-    subprocess.run(cmd, check=True)
+def run(cmd: list[str], capture: bool = False) -> str:
+    result = subprocess.run(cmd, check=True, text=True, stdout=subprocess.PIPE if capture else None,
+                            stderr=subprocess.PIPE if capture else None)
+    return result.stdout.strip() if capture else ""
 
 def ollama_generate(model: str, prompt: str, endpoint: str, images: list[str] | None = None,
                     timeout: int = 900) -> str:
     body = {"model": model, "prompt": prompt, "stream": False,
-            "options": {"temperature": 0.1}}
+            "options": {"temperature": 0.0}}
     if images:
         body["images"] = images
     req = urllib.request.Request(endpoint.rstrip("/") + "/api/generate",
@@ -24,10 +27,7 @@ def ollama_generate(model: str, prompt: str, endpoint: str, images: list[str] | 
             result = json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:2000]
-        raise RuntimeError(
-            f"Ollama request failed ({model}): HTTP {exc.code} {exc.reason}; "
-            f"response: {detail or '[empty response body]'}"
-        ) from exc
+        raise RuntimeError(f"Ollama request failed ({model}): HTTP {exc.code} {exc.reason}; {detail}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise RuntimeError(f"Ollama request failed ({model}): {exc}") from exc
     answer = result.get("response", "").strip()
@@ -35,7 +35,7 @@ def ollama_generate(model: str, prompt: str, endpoint: str, images: list[str] | 
         raise RuntimeError(f"Ollama returned an empty response for {model}.")
     return answer
 
-def acquire_media(source: str, workdir: Path) -> tuple[Path, Path | None]:
+def acquire_media(source: str, workdir: Path) -> tuple[Path, list[Path]]:
     workdir.mkdir(parents=True, exist_ok=True)
     candidate = Path(source).expanduser()
     if candidate.is_file():
@@ -56,18 +56,16 @@ def acquire_media(source: str, workdir: Path) -> tuple[Path, Path | None]:
          "-c:a", "pcm_s16le", str(audio)])
     frames_dir = workdir / "frames"
     frames_dir.mkdir(exist_ok=True)
-    # One frame every 7 seconds, capped at 12; timestamps are burned into filenames.
-    duration_text = subprocess.check_output(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(video)], text=True).strip()
-    duration = float(duration_text)
-    count = min(12, max(2, int(duration // 7)))
-    timestamps = sorted({max(1, min(int(duration) - 1, int((i + 0.5) * duration / count))) for i in range(count)})
+    duration = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(video)], capture=True))
+    count = min(12, max(3, int(duration // 8)))
+    timestamps = sorted({max(1, min(int(duration) - 1, int((i + 0.5) * duration / count)))
+                         for i in range(count)})
     frames = []
     for i, second in enumerate(timestamps):
         target = frames_dir / f"frame_{i:02d}_{second:03d}s.jpg"
         run(["ffmpeg", "-y", "-ss", str(second), "-i", str(video), "-frames:v", "1",
-             "-vf", "scale='min(640,iw)':-2", "-q:v", "7", str(target)])
+             "-vf", "scale='min(960,iw)':-2", "-q:v", "4", str(target)])
         if target.exists() and target.stat().st_size:
             frames.append(target)
     return audio, frames
@@ -75,101 +73,104 @@ def acquire_media(source: str, workdir: Path) -> tuple[Path, Path | None]:
 def transcribe(audio: Path, model_name: str, language: str | None) -> tuple[str, dict]:
     from faster_whisper import WhisperModel
     model = WhisperModel(model_name, device="auto", compute_type="int8")
-    segments, info = model.transcribe(str(audio), language=language, vad_filter=True,
-        beam_size=5, condition_on_previous_text=False, word_timestamps=True)
+    segments, info = model.transcribe(str(audio), language=language, vad_filter=False,
+        beam_size=5, condition_on_previous_text=False, word_timestamps=False)
     rows = list(segments)
-    lines = [f"[{s.start:07.2f}-{s.end:07.2f}] {s.text.strip()}"
-             for s in rows if s.text.strip()]
+    lines = [f"[{s.start:07.2f}-{s.end:07.2f}] {s.text.strip()}" for s in rows if s.text.strip()]
     transcript = "\n".join(lines)
     words = re.findall(r"[^\W_]+", transcript, flags=re.UNICODE)
-    if len(transcript) < 100 or len(rows) < 3 or len(words) < 15:
+    telugu_chars = len(re.findall(r"[\u0c00-\u0c7f]", transcript))
+    letter_chars = len(re.findall(r"[^\W\d_]", transcript, flags=re.UNICODE))
+    telugu_ratio = telugu_chars / max(1, letter_chars)
+    unique_ratio = len(set(w.lower() for w in words)) / max(1, len(words))
+    if len(transcript) < 100 or len(rows) < 3 or len(words) < 20:
         raise RuntimeError(f"Transcript too thin ({len(rows)} segments, {len(words)} words); refusing to draft.")
-    if language == "te" and len(re.findall(r"[\u0600-\u06ff]", transcript)) > 3:
-        raise RuntimeError("Unexpected Arabic-script output in Telugu mode; refusing to draft.")
-    if len(set(w.lower() for w in words)) < max(8, len(words) * 0.25):
-        raise RuntimeError("Transcript appears excessively repetitive; refusing to draft.")
+    if language == "te" and telugu_ratio < 0.55:
+        raise RuntimeError(f"Transcript failed Telugu-script validation ({telugu_ratio:.0%}); refusing to draft.")
+    if unique_ratio < 0.30:
+        raise RuntimeError(f"Transcript appears excessively repetitive ({unique_ratio:.0%} unique words); refusing to draft.")
     stats = {"language": info.language, "language_probability": round(info.language_probability, 3),
-             "segments": len(rows), "words": len(words), "characters": len(transcript),
-             "duration_seconds": round(rows[-1].end, 1)}
-    print("Transcription quality:", json.dumps(stats))
+        "segments": len(rows), "words": len(words), "characters": len(transcript),
+        "telugu_script_ratio": round(telugu_ratio, 3), "unique_word_ratio": round(unique_ratio, 3),
+        "duration_seconds": round(rows[-1].end, 1)}
+    print("Transcription metrics:", json.dumps(stats))
     return transcript, stats
+
+def validate_transcript(transcript: str, model: str, endpoint: str) -> dict:
+    prompt = f"""You are validating speech recognition, not editing it.
+Assess whether this is coherent, understandable Telugu speech. Do not repair, complete,
+or guess missing words. Return ONLY JSON with keys: coherent (boolean), confidence
+(number 0 to 1), reason (short string), literal_english_translation (string).
+If the text is mostly phonetic gibberish or cannot be translated faithfully, coherent=false
+and confidence below 0.5. Transcript:
+{transcript}"""
+    raw = ollama_generate(model, prompt, endpoint)
+    match = re.search(r"\{.*\}", raw, flags=re.S)
+    if not match:
+        raise RuntimeError("Transcript validation returned no parseable JSON; refusing to draft.")
+    try:
+        verdict = json.loads(match.group(0))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Transcript validation returned invalid JSON; refusing to draft.") from exc
+    confidence = float(verdict.get("confidence", 0))
+    translation = str(verdict.get("literal_english_translation", "")).strip()
+    if verdict.get("coherent") is not True or confidence < 0.72 or len(translation) < 40:
+        raise RuntimeError("Telugu transcript failed semantic validation; refusing to generate a tutorial. "
+                           f"Validator: {json.dumps(verdict, ensure_ascii=False)[:1200]}")
+    return verdict
 
 def analyze_frames(frames: list[Path], model: str, endpoint: str) -> str:
     if not frames:
-        return "No video frames available. Do not infer any on-screen actions."
-
-    # Keep each Ollama request small: Qwen-VL can reject a large multi-image
-    # payload with HTTP 400 on modest hosted runners.
-    notes: list[str] = []
-    failures: list[str] = []
-    batch_size = 2
-    for offset in range(0, len(frames), batch_size):
-        batch = frames[offset:offset + batch_size]
-        images = [base64.b64encode(p.read_bytes()).decode("ascii") for p in batch]
-        frame_labels = ", ".join(p.name for p in batch)
-        prompt = f"""Analyze these sequential screenshots from one mobile-app tutorial.
-Frames in this request, in order: {frame_labels}
-
-For each frame, report only clearly visible facts: app/screen identity if legible,
-selected controls, visible button/menu text exactly, and any action visually evident.
-Do not infer taps between frames, hidden screens, or text too small to read.
-Mark uncertain items [UNREADABLE]. If two frames conflict, describe the change
-without guessing why. Keep observations concise and identify each frame by filename.
-These notes will be cross-checked against the spoken transcript; never invent steps."""
+        raise RuntimeError("No video frames were extracted; refusing to draft.")
+    notes = []
+    for frame in frames:
+        # OCR provides literal UI text; vision is asked only for visual state, not invented labels.
+        ocr = run(["tesseract", str(frame), "stdout", "--psm", "6"], capture=True)
+        encoded = base64.b64encode(frame.read_bytes()).decode("ascii")
+        prompt = f"""Inspect this ONE screenshot from a mobile tutorial. Frame ID: {frame.name}.
+OCR text extracted from this exact frame (may contain errors): {ocr[:2500] or '[no OCR text]'}
+Describe only visible layout, app identity if unmistakable, and visible interaction state.
+Do not infer a tap, previous/next screen, intent, or an action from a still image.
+Do not repeat text that OCR did not detect. If uncertain, say [UNREADABLE].
+Return 2-4 concise bullet points, starting with the exact frame ID. No other frame IDs."""
         try:
-            notes.append(ollama_generate(model, prompt, endpoint, images=images, timeout=900))
+            answer = ollama_generate(model, prompt, endpoint, images=[encoded], timeout=900)
+            if frame.name not in answer:
+                answer = f"{frame.name}: [MODEL DID NOT IDENTIFY FRAME; OCR ONLY]\n{ocr}"
+            notes.append(f"FRAME {frame.name}\nOCR: {ocr or '[no readable text]'}\nVISION: {answer}")
         except RuntimeError as exc:
-            message = str(exc).replace("\n", " ")[:1200]
-            failures.append(f"{frame_labels}: {message}")
-            print(f"WARNING: vision batch failed; continuing: {message}", file=sys.stderr)
+            notes.append(f"FRAME {frame.name}\nOCR: {ocr or '[no readable text]'}\nVISION UNAVAILABLE: {exc}")
+    return "\n\n".join(notes)
 
-    if notes:
-        if failures:
-            notes.append("VISION LIMITATIONS (some frame batches failed):\n" + "\n".join(failures))
-        return "\n\n".join(notes)
-    return (
-        "Visual analysis unavailable: every Ollama vision batch failed. "
-        "Do not infer any on-screen actions.\n" + "\n".join(failures)
-    )
-
-
-def draft_post(transcript: str, visual_notes: str, model: str, endpoint: str, creator: str) -> str:
-    prompt = f"""You are a meticulous technical editor. Create a useful English Instagram carousel
-from the source material below. Creator attribution: {creator}.
-
-NON-NEGOTIABLE EVIDENCE RULES:
-- Spoken transcript and visible frame notes are the only evidence.
-- Translate Telugu explanations into clear, simple English. Preserve spoken English UI labels.
-- Use visual notes only for text/actions clearly visible. Frames are sparse; never infer unseen taps.
-- If speech and frames disagree, flag the conflict [VERIFY] and do not choose a side.
-- Never add generic iPhone knowledge, assumed settings, apps, button names, menu paths, or steps.
-- If evidence is insufficient for a complete tutorial, say so clearly and create a short "what we could verify" draft rather than filling gaps.
-- Every step must be traceable to a spoken timestamp or a clearly visible frame observation.
-- Put [VERIFY] beside every ambiguous item; do not hide uncertainty.
-- Do not claim the hack was tested. Paraphrase; don't copy the creator's distinctive wording.
-- Include "Inspired by a tutorial from {creator}".
-- Create exactly 5 genuinely different carousel slides:
-  Slide 1: specific hook and outcome.
-  Slide 2: what the feature does / prerequisites, only if supported.
-  Slides 3-4: distinct, ordered steps, only if supported.
-  Slide 5: recap and caveats.
-- Follow with a concise caption and exactly 5 relevant hashtags.
-- Finish with a SOURCE CHECK: list the key steps and cite transcript timestamps or frame numbers; label unsupported details NOT VERIFIED.
-- Avoid repeating the same text across slides.
-
-TRANSCRIPT:
+def draft_post(transcript: str, translation: str, visual_notes: str, model: str,
+               endpoint: str, creator: str) -> str:
+    prompt = f"""Create an English Instagram carousel from the evidence below.
+Attribution: Inspired by a tutorial from {creator}.
+Evidence rules:
+- Treat the Telugu transcript and its validated literal translation as spoken evidence.
+- OCR and frame observations are evidence only of text/layout visible in that specific still.
+- A still image does not prove a tap or action. Never turn a visible control into an assumed instruction.
+- Never add generic iPhone knowledge, settings, menus, or steps.
+- If evidence does not support a complete tutorial, explicitly say so and provide only verified takeaways.
+- Mark uncertain details [VERIFY]. Do not fill gaps.
+- Exactly 5 slides: hook/outcome; verified feature/context; one or two supported details; caveats/what is not verified; recap.
+- Include concise caption and exactly 5 relevant hashtags.
+- End with SOURCE CHECK: cite transcript timestamps and exact frame IDs. List unsupported details as NOT VERIFIED.
+- Do not claim the hack was tested.
+VALIDATED LITERAL ENGLISH TRANSLATION:
+{translation}
+TELUGU TRANSCRIPT:
 {transcript}
-
-VISUAL FRAME OBSERVATIONS:
+FRAME-BY-FRAME OCR AND VISUAL OBSERVATIONS:
 {visual_notes}
 """
     return ollama_generate(model, prompt, endpoint)
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("source", help="Local video path or accessible media URL")
+    p.add_argument("source")
     p.add_argument("--creator", default="the original creator")
-    p.add_argument("--model", default="large-v3-turbo")
+    p.add_argument("--model", default="large-v3")
     p.add_argument("--language", default="te")
     p.add_argument("--vision-model", default="qwen2.5vl:3b")
     p.add_argument("--ollama-model", default="qwen2.5:3b")
@@ -181,14 +182,17 @@ def main() -> int:
     audio, frames = acquire_media(args.source, out / "work")
     transcript, stats = transcribe(audio, args.model, None if args.language == "auto" else args.language)
     (out / "transcript.txt").write_text(transcript + "\n", encoding="utf-8")
+    verdict = validate_transcript(transcript, args.ollama_model, args.ollama_url)
+    (out / "transcript-validation.json").write_text(json.dumps(verdict, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     visual = analyze_frames(frames, args.vision_model, args.ollama_url)
     (out / "visual-notes.txt").write_text(visual + "\n", encoding="utf-8")
-    post = draft_post(transcript, visual, args.ollama_model, args.ollama_url, args.creator)
+    post = draft_post(transcript, verdict["literal_english_translation"], visual,
+                      args.ollama_model, args.ollama_url, args.creator)
     (out / "instagram-post.md").write_text(post + "\n", encoding="utf-8")
+    stats["transcript_validation_confidence"] = verdict["confidence"]
     (out / "quality-report.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
-    print(f"Frames analyzed: {len(frames)}")
-    print(f"Transcript: {out / 'transcript.txt'}")
-    print(f"Visual notes: {out / 'visual-notes.txt'}")
+    print(f"Frames analyzed independently: {len(frames)}")
+    print(f"Transcript validation confidence: {verdict['confidence']}")
     print(f"Draft: {out / 'instagram-post.md'}")
     print("HUMAN REVIEW REQUIRED. This pipeline does not publish.")
     return 0
