@@ -52,7 +52,7 @@ jobs:
         with:
           path: |
             ~/.cache/huggingface/hub
-            ~/.ollama/models
+            ${{ runner.temp }}/ollama-models
           key: ${{ runner.os }}-reel-models-large-v3-turbo-qwen25vl3b-qwen25-3b-v1
           restore-keys: |
             ${{ runner.os }}-reel-models-
