@@ -23,7 +23,14 @@ def test_write_transcription_creates_text_and_srt(tmp_path: Path) -> None:
     )
 
 
-from scripts.hack_to_post import transcript_quality_error
+import importlib.util
+
+_script_path = Path(__file__).resolve().parents[1] / "scripts" / "hack_to_post.py"
+_spec = importlib.util.spec_from_file_location("hack_to_post", _script_path)
+_hack_to_post = importlib.util.module_from_spec(_spec)
+assert _spec and _spec.loader
+_spec.loader.exec_module(_hack_to_post)
+transcript_quality_error = _hack_to_post.transcript_quality_error
 
 
 def test_repetitive_transcript_is_rejected_with_clear_reason() -> None:
