@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Extract tutorial speech and turn it into a complete English Instagram post.
+"""Extract tutorial speech and turn it into a reviewed English Instagram draft.
 
-Only audio is retained/processed for URL inputs. Local video inputs are converted
-to a mono WAV track first. The script never publishes or uploads content.
+The script processes audio only. It never publishes to Instagram.
 """
 from __future__ import annotations
 import argparse, json, re, subprocess, sys, urllib.error, urllib.request
@@ -16,13 +15,11 @@ def extract_audio(source: str, workdir: Path) -> Path:
     audio_path = workdir / "tutorial-audio.wav"
     candidate = Path(source).expanduser()
     if candidate.is_file():
-        # Strip video entirely; Whisper receives only the audio track.
         run(["ffmpeg", "-y", "-i", str(candidate.resolve()), "-vn", "-ac", "1",
              "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path)])
         return audio_path
     if not re.match(r"^https?://", source):
         raise ValueError(f"Input is neither a local file nor an HTTP(S) URL: {source}")
-    # Download/extract audio only. Use only media you own or have permission to process.
     template = str(workdir / "source.%(ext)s")
     run([sys.executable, "-m", "yt_dlp", "--no-playlist", "-f", "ba",
          "-x", "--audio-format", "wav", "--audio-quality", "0",
@@ -40,33 +37,38 @@ def transcribe(audio: Path, model_name: str, language: str | None) -> str:
     except ImportError as exc:
         raise RuntimeError("Install transcription dependency: pip install faster-whisper") from exc
     model = WhisperModel(model_name, device="auto", compute_type="int8")
-    segments, _ = model.transcribe(str(audio), language=language, vad_filter=True,
-                                   beam_size=5, word_timestamps=True)
+    segments, info = model.transcribe(str(audio), language=language, vad_filter=True,
+                                      beam_size=5, condition_on_previous_text=False)
+    rows = list(segments)
     lines = [f"[{s.start:07.2f}-{s.end:07.2f}] {s.text.strip()}"
-             for s in segments if s.text.strip()]
-    if not lines:
-        raise RuntimeError("No speech detected. Check the audio or try another Whisper model.")
-    return "\n".join(lines)
+             for s in rows if s.text.strip()]
+    transcript = "\n".join(lines)
+    if len(transcript) < 40 or len(rows) < 2:
+        raise RuntimeError("Transcript failed the minimum-content check; refusing to generate a post.")
+    # Arabic-script output is a strong sign of language mis-detection for this Telugu workflow.
+    if language == "te" and len(re.findall(r"[\u0600-\u06ff]", transcript)) > 3:
+        raise RuntimeError("Transcript contains unexpected Arabic-script text. Refusing to create an unreliable post.")
+    print(f"Detected language: {info.language}; language probability: {info.language_probability:.2f}")
+    print(f"Transcript segments: {len(rows)}; characters: {len(transcript)}")
+    return transcript
 
 def ask_ollama(transcript: str, model: str, endpoint: str, creator: str) -> str:
-    prompt = f"""You are an exacting technology tutorial editor. Convert this transcript into a
-complete, original-English Instagram carousel/post. Source creator: {creator}.
+    prompt = f"""You are a careful technology tutorial editor. Turn the timestamped transcript below into a useful English Instagram carousel draft. Source creator: {creator}.
 
-ACCURACY RULES:
-- Include EVERY distinct hack, instruction, step, setting, menu path, caveat, warning,
-  requirement, example, and useful tip the speaker mentions, in the same order.
-- Do not silently omit minor details or merge steps if that loses information.
-- Do not invent UI labels, settings, compatibility, or claims.
-- If a word/setting is unclear, mark it [VERIFY: ...] instead of guessing.
-- Correct speech-to-text errors only when the intended term is clear from context.
-- Explain in plain, professional English for a broad audience.
-- Paraphrase; do not imitate the creator's wording or reproduce their video/audio.
-- Separate source claims from any extra fact-check notes.
-- Include visible attribution: "Inspired by a tutorial from {creator}".
-- Output Markdown with: title/hook; prerequisites; one numbered section for every
-  source point; exact steps; caveats; quick recap; caption; and 5 relevant hashtags.
-- Add a "Coverage checklist" listing all source points and confirming each is included.
-- If details are insufficient to give a safe exact step, say so.
+SOURCE-FAITHFULNESS RULES:
+- Treat the transcript as the only source. Do not fill gaps using assumptions about how iOS usually works.
+- Telugu speech may be mixed with English product names and UI labels. Preserve clearly spoken English labels exactly; translate the Telugu explanation into natural, simple English.
+- Include each distinct spoken instruction, menu path, setting, caveat and warning in the original order.
+- Never invent an app name, button, menu label, feature, compatibility claim or missing step.
+- If a phrase or screen label is garbled or ambiguous, write [VERIFY: ...] and explain exactly what needs checking. Do not guess.
+- Do not claim that an action works unless the speaker clearly explains it.
+- Do not convert a guess into a confident instruction. If the transcript cannot support a complete step, say the step needs visual confirmation.
+- Keep the English concise, practical and accessible to non-technical iPhone users.
+- Paraphrase the creator; do not copy distinctive wording.
+- Add attribution: "Inspired by a tutorial from {creator}".
+- Structure: strong hook/title; what this helps with; requirements; numbered steps; important limitations/verification notes; short recap; caption; exactly 5 relevant hashtags.
+- End with a source-coverage checklist. Mark every uncertain item as NOT VERIFIED.
+- This is a draft for human review, not a claim that the steps have been independently tested.
 
 TIMESTAMPED TRANSCRIPT:
 {transcript}
@@ -89,9 +91,9 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("source", help="Local video/audio path or accessible media URL")
     p.add_argument("--creator", default="the original creator")
-    p.add_argument("--model", default="base", help="Whisper model size")
-    p.add_argument("--language", default="en", help="Speech language code; use auto to detect")
-    p.add_argument("--ollama-model", default="llama3.2:3b")
+    p.add_argument("--model", default="medium", help="Whisper model size")
+    p.add_argument("--language", default="te", help="Speech language code (default: te for Telugu)")
+    p.add_argument("--ollama-model", default="qwen2.5:3b")
     p.add_argument("--ollama-url", default="http://localhost:11434")
     p.add_argument("--output", default="output/hack-post")
     args = p.parse_args()
@@ -103,7 +105,7 @@ def main() -> int:
     post = ask_ollama(transcript, args.ollama_model, args.ollama_url, args.creator)
     (out / "instagram-post.md").write_text(post + "\n", encoding="utf-8")
     print(f"Audio track: {audio}\nTranscript: {out / 'transcript.txt'}\nDraft post: {out / 'instagram-post.md'}")
-    print("Review [VERIFY] items and check every instruction on the actual device before publishing.")
+    print("HUMAN REVIEW REQUIRED: verify every UI label and [VERIFY] item against the actual iPhone before publishing.")
     return 0
 
 if __name__ == "__main__":
