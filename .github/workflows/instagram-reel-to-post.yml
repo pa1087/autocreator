@@ -1,0 +1,79 @@
+name: Generate English post from Instagram Reel
+
+on:
+  workflow_dispatch:
+    inputs:
+      reel_url:
+        description: Public Instagram Reel URL
+        required: true
+        type: string
+      creator:
+        description: Original creator name
+        required: false
+        default: "the original creator"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate Reel URL
+        env:
+          REEL_URL: ${{ inputs.reel_url }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          u = urlparse(os.environ["REEL_URL"])
+          if u.scheme != "https" or u.hostname not in {"instagram.com", "www.instagram.com"} or not u.path.startswith("/reel/"):
+              raise SystemExit("Provide an https://www.instagram.com/reel/... URL")
+          PY
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg curl
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install faster-whisper yt-dlp
+
+      - name: Install and start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:11434/api/tags >/dev/null; then break; fi
+            sleep 2
+          done
+          ollama pull llama3.2:3b
+
+      - name: Extract audio, transcribe, and draft post
+        env:
+          REEL_URL: ${{ inputs.reel_url }}
+          CREATOR: ${{ inputs.creator }}
+        run: |
+          python scripts/hack_to_post.py "$REEL_URL" --creator "$CREATOR" --language auto --output output/hack-post
+
+      - name: Upload transcript and draft
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instagram-english-post-draft
+          path: |
+            output/hack-post/transcript.txt
+            output/hack-post/instagram-post.md
+            ollama.log
+          if-no-files-found: warn
+          retention-days: 7
