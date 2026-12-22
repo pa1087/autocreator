@@ -55,7 +55,8 @@ def acquire_media(source: str, workdir: Path) -> tuple[Path, Path | None]:
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
          "-of", "default=noprint_wrappers=1:nokey=1", str(video)], text=True).strip()
     duration = float(duration_text)
-    count = min(12, max(2, int(duration // 7)))\n    timestamps = sorted({max(1, min(int(duration) - 1, int((i + 0.5) * duration / count))) for i in range(count)})
+    count = min(12, max(2, int(duration // 7)))
+    timestamps = sorted({max(1, min(int(duration) - 1, int((i + 0.5) * duration / count))) for i in range(count)})
     frames = []
     for i, second in enumerate(timestamps):
         target = frames_dir / f"frame_{i:02d}_{second:03d}s.jpg"
